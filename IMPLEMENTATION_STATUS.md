@@ -19,6 +19,7 @@ This checklist tracks the Testnet integration end to end:
 - [x] Quantity and price validation
 - [x] Order submission
 - [x] Order-status tracking
+- [x] Exchange-rejection handling without position or resubmission
 - [x] Partial-fill reconciliation
 - [x] Ambiguous timeout recovery
 - [x] Duplicate-order prevention

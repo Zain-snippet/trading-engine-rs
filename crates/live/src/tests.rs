@@ -54,6 +54,7 @@ struct FakeBroker {
     open_order_snapshot: Vec<trading_engine_binance::OrderResponse>,
     ambiguous_next: bool,
     partial_next: bool,
+    reject_next: Option<String>,
     commission: Option<(String, String)>,
 }
 
@@ -81,6 +82,12 @@ impl SpotTestnetExecution for FakeBroker {
                 ambiguous: false,
                 message: e.to_string(),
             })?;
+        if let Some(message) = self.reject_next.take() {
+            return Err(SubmitFailure {
+                ambiguous: false,
+                message,
+            });
+        }
         self.count += 1;
         let id = self.count;
         let fill_qty = if self.partial_next {
@@ -317,6 +324,45 @@ fn entry_passes_strategy_risk_validation_fills_position_persists_and_deduplicate
     assert_eq!(engine.broker.submissions.len(), 1);
     let journal = fs::read_to_string(dir.join("journal.csv")).unwrap();
     assert_eq!(journal.lines().count(), 2);
+}
+
+#[test]
+fn exchange_rejection_is_recorded_without_a_position_or_resubmission() {
+    let (mut engine, _) = engine(true);
+    let symbol = symbol();
+    engine.broker.reject_next = Some("insufficient balance for MARKET buy".to_owned());
+    let result = engine
+        .step(
+            &symbol,
+            &candles(1),
+            &context("2000", "1000", "0", false, false),
+        )
+        .unwrap();
+    let LiveStepResult::OrderRejected {
+        client_order_id,
+        reason,
+    } = result
+    else {
+        panic!("expected an exchange rejection, got {result:?}");
+    };
+    assert!(reason.contains("insufficient balance"));
+    assert!(engine.state().positions.is_empty());
+    assert!(engine.broker.submissions.is_empty());
+    let order = &engine.state().exchange.as_ref().unwrap().orders[&client_order_id];
+    assert_eq!(order.status, PersistedOrderStatus::Rejected);
+    assert!(order.discrepancy.is_none());
+
+    // The candle is consumed even when the exchange rejects the order, so the
+    // same signal is not submitted again on every poll of that candle.
+    let again = engine
+        .step(
+            &symbol,
+            &candles(1),
+            &context("2000", "1000", "0", false, false),
+        )
+        .unwrap();
+    assert_eq!(again, LiveStepResult::DuplicateCandle);
+    assert!(engine.broker.submissions.is_empty());
 }
 
 #[test]
