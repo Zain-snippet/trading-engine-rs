@@ -19,6 +19,7 @@ secrets/
 state/
 logs/
 *.log
+testnet.lock
 
 # Local editor/OS files
 .idea/

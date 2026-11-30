@@ -32,6 +32,9 @@ This checklist tracks the Testnet integration end to end:
 - [x] Operator warning before stop/kill with tracked positions
 - [x] Run-loop retry after transient cycle errors
 - [x] Signed-request server-time synchronization
+- [x] Testnet error classification and bounded read-only retry
+- [x] Read-only Testnet acceptance command (`doctor`)
+- [x] Single-writer state-directory lock
 - [x] Security and secret-handling audit
 - [x] Automated test suite
 - [x] Existing Python–Rust parity golden-test regression
@@ -47,7 +50,10 @@ This checklist tracks the Testnet integration end to end:
 ## External verification still required
 
 - [!] Credentialed Spot Testnet connectivity and account check: Testnet API
-  credentials are absent from the current environment.
+  credentials are absent from the current environment. Public Testnet
+  connectivity was verified read-only on 2026-11-30: `doctor` reached
+  `exchangeInfo` and ticker endpoints for `ETH/USDT` and `BTC/USDT`, and reported
+  the missing credentials as the only failed check.
 - [!] Actual Testnet order lifecycle check: not run because credentials are
   absent. No Testnet orders have been submitted.
 - [!] Standalone Python–Rust parity harness: this checkout lacks the original
@@ -72,3 +78,11 @@ This checklist tracks the Testnet integration end to end:
   dust conversion is applied.
 - JSON state replacement is atomic; CSV journal append is a separate write and
   may lag after a crash.
+- `run`, `reconcile`, and `resume` hold an exclusive advisory lock on
+  `state_dir/testnet.lock`. A second writer fails with a clear error instead of
+  racing on the state file. The lock is released when the process exits.
+- Signed `GET` requests retry a bounded number of transient failures and
+  resynchronize on `-1021`; signed `POST` order requests are never retried
+  automatically. An ambiguous order is reconciled by client order ID.
+- `doctor` performs only read-only checks and never submits, cancels, or mutates
+  an order.

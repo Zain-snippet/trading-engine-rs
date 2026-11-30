@@ -3,11 +3,13 @@
 
 mod error;
 mod journal;
+mod lock;
 mod redaction;
 mod state;
 
 pub use error::PersistenceError;
 pub use journal::{Journal, JournalEntry, JOURNAL_FIELDS};
+pub use lock::StateLock;
 pub use redaction::{redact_secrets, LogRedactor};
 pub use state::{
     BotState, ClosedTradeRecord, ExchangeState, PendingOrder, PendingOrderKind,

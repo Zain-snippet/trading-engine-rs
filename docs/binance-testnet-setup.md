@@ -24,6 +24,15 @@ possible and do not commit the local config, credentials, state, or logs.
 
 ## Read-only inspection
 
+`doctor` runs the complete read-only acceptance checklist: configuration,
+credential presence, public connectivity, per-symbol exchange metadata and
+ticker, server-time synchronization, account access, and open orders. It never
+submits, cancels, or mutates an order, and it exits non-zero if any check fails:
+
+```powershell
+cargo run --locked -p trading-engine-cli -- doctor --environment testnet config.toml
+```
+
 Account and order inspection need Testnet credentials. Public candles and
 exchange-rule metadata do not:
 
@@ -37,7 +46,9 @@ cargo run --locked -p trading-engine-cli -- candles ETH/USDT --interval 4h --env
 
 `account` reports Testnet free and locked balances. `open-orders` reports current
 exchange orders. `rules` prints public exchange metadata and filters. `candles`
-only prints completed candles.
+only prints completed candles. When credentials are absent, `doctor` reports the
+public checks as passing and skips the authenticated checks with an explicit
+`[SKIP]` line.
 
 ## Starting and controlling the engine
 
@@ -53,8 +64,11 @@ discrepancies halt new entries across symbols until reconciliation and explicit
 `resume`; protective exits for tracked positions remain enabled. A failed cycle
 (for example a transient network error) is logged and retried after `poll_s`
 rather than terminating the process. Persisted state goes under `state_dir`; the
-CSV journal goes under `log_dir`. Do not run more than one engine against the
-same paths.
+CSV journal goes under `log_dir`. `run`, `reconcile`, and `resume` acquire an
+exclusive advisory lock (`state_dir/testnet.lock`) so a second writer fails
+instead of racing on the same state; the lock is released automatically when
+the process exits. Do not point two independently configured state directories
+at the same exchange account and expect coordinated risk limits.
 
 In another PowerShell window, control the running process using the same
 configuration:
@@ -92,7 +106,13 @@ findings appear in `status` and in the journal where applicable.
   exchange. The REST base URL is compiled as the Spot Testnet URL.
 - Authenticated commands synchronize a server-time offset before signing, which
   avoids `-1021` timestamp rejections after sleeps or host clock corrections.
-  A failed synchronization is a warning, not a fatal error.
+  A failed synchronization is a warning, not a fatal error. Signed `GET`
+  requests retry transient transport/5xx/rate-limit failures a bounded number
+  of times and resynchronize once on `-1021`. Signed `POST` order requests are
+  never retried automatically; an ambiguous submission is reconciled by client
+  order ID instead.
+- Authentication, timestamp, and rate-limit failures include operator guidance
+  in `doctor` and other command errors. Credential values are never printed.
 - Strategies and long-only spot risk calculations reuse existing workspace
   crates; this integration does not enable shorting, margin, leverage, or
   futures.

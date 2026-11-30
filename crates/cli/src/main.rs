@@ -14,7 +14,7 @@ use trading_engine_config::{BotConfig, SymbolConfig};
 use trading_engine_core::{SymbolId, Timestamp};
 use trading_engine_live::{LiveStepResult, RiskContext, RuntimeEnvironment, TestnetEngine};
 use trading_engine_persistence::{
-    BotState, Journal, PersistedExchangeOrder, PersistedOrderStatus, StateStore,
+    BotState, Journal, PersistedExchangeOrder, PersistedOrderStatus, StateLock, StateStore,
 };
 use trading_engine_risk::compute_equity;
 use trading_engine_strategies::{Donchian, Strategy};
@@ -50,6 +50,10 @@ fn run() -> AnyResult<()> {
             );
         }
         "status" => show_status(config_path(&rest))?,
+        "doctor" | "acceptance" => {
+            require_testnet(&rest)?;
+            run_doctor(config_path(&rest))?;
+        }
         "pause" | "kill" | "resume" | "stop" => control(&command, config_path(&rest))?,
         "account" | "open-orders" => {
             require_testnet(&rest)?;
@@ -87,6 +91,7 @@ fn run() -> AnyResult<()> {
         "reconcile" => {
             require_testnet(&rest)?;
             let config = read_config(&config_path(&rest))?;
+            let _lock = StateLock::acquire(&config.state_dir)?;
             let mut engine = build_engine(&config)?;
             let account = engine.account()?;
             let findings = engine.reconcile_startup(&total_balances(&account.balances)?)?;
@@ -253,6 +258,7 @@ fn control(command: &str, path: PathBuf) -> AnyResult<()> {
         "kill" => fs::write(kill, "new entries killed\n")?,
         "stop" => fs::write(stop, "stop requested; keep protective exits running\n")?,
         "resume" => {
+            let _lock = StateLock::acquire(&config.state_dir)?;
             let state_path = config.state_dir.join("testnet-state.json");
             let mut state = StateStore::open(&state_path)?;
             if let Some(exchange) = state.state.exchange.as_ref() {
@@ -362,7 +368,188 @@ fn show_status(path: PathBuf) -> AnyResult<()> {
     Ok(())
 }
 
+/// Read-only Spot Testnet acceptance checks. This command never submits,
+/// cancels, or mutates an exchange order.
+fn run_doctor(path: PathBuf) -> AnyResult<()> {
+    println!("Spot Testnet read-only acceptance; no orders are submitted.");
+    let mut report = AcceptanceReport::default();
+    let config = match read_config(&path) {
+        Ok(config) => {
+            report.pass(format!(
+                "configuration {} is valid ({} symbols, {} timeframe)",
+                path.display(),
+                config.symbols.len(),
+                config.timeframe
+            ));
+            Some(config)
+        }
+        Err(error) => {
+            report.fail(format!("configuration: {error}"));
+            None
+        }
+    };
+
+    let api_key = env::var("BINANCE_TESTNET_API_KEY").ok();
+    let api_secret = env::var("BINANCE_TESTNET_API_SECRET").ok();
+    let credentials_present = match credential_presence(api_key.as_deref(), api_secret.as_deref()) {
+        Ok(()) => {
+            report.pass(
+                "credentials: BINANCE_TESTNET_API_KEY and BINANCE_TESTNET_API_SECRET are set",
+            );
+            true
+        }
+        Err(message) => {
+            report.fail(message);
+            false
+        }
+    };
+
+    match BinancePublicClient::new() {
+        Ok(public) => {
+            report.pass("public client: Spot Testnet endpoint configured");
+            match &config {
+                Some(config) => {
+                    for symbol_config in &config.symbols {
+                        let symbol = &symbol_config.symbol;
+                        match public.exchange_info(Some(symbol)) {
+                            Ok(info) => match info.symbols.first() {
+                                Some(metadata) => {
+                                    report.pass(format!(
+                                        "exchangeInfo {symbol}: status={} base={} quote={} filters={}",
+                                        metadata.status,
+                                        metadata.base_asset,
+                                        metadata.quote_asset,
+                                        metadata.filters.len()
+                                    ));
+                                    if metadata.status != "TRADING" {
+                                        report.fail(format!(
+                                            "exchangeInfo {symbol}: symbol status is {} rather than TRADING",
+                                            metadata.status
+                                        ));
+                                    }
+                                }
+                                None => report.fail(format!(
+                                    "exchangeInfo {symbol}: exchange returned no metadata"
+                                )),
+                            },
+                            Err(error) => {
+                                report.fail(format!("exchangeInfo {symbol}: {error}"));
+                            }
+                        }
+                        match public.ticker_price(symbol) {
+                            Ok(price) => report.pass(format!("ticker {symbol}: {price}")),
+                            Err(error) => report.fail(format!("ticker {symbol}: {error}")),
+                        }
+                    }
+                }
+                None => report.skip("market data: no valid configuration to enumerate symbols"),
+            }
+        }
+        Err(error) => report.fail(format!("public client: {error}")),
+    }
+
+    if credentials_present {
+        match BinanceTestnetClient::from_env() {
+            Ok(client) => {
+                report.pass("authenticated client: credentials accepted locally");
+                match client.sync_time() {
+                    Ok(()) => report.pass("server time: synchronized with Spot Testnet"),
+                    Err(error) => report.fail(format!(
+                        "server time: {error} (guidance: {})",
+                        error.guidance()
+                    )),
+                }
+                match client.account() {
+                    Ok(account) => {
+                        report.pass(format!(
+                            "account: can_trade={} balances={}",
+                            account.can_trade,
+                            account.balances.len()
+                        ));
+                        if !account.can_trade {
+                            report.fail(
+                                "account: Spot Testnet reports trading disabled for this key",
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        report.fail(format!("account: {error} (guidance: {})", error.guidance()))
+                    }
+                }
+                match client.open_orders(None) {
+                    Ok(orders) => report.pass(format!("open orders: {}", orders.len())),
+                    Err(error) => report.fail(format!(
+                        "open orders: {error} (guidance: {})",
+                        error.guidance()
+                    )),
+                }
+            }
+            Err(error) => report.fail(format!(
+                "authenticated client: {error} (guidance: {})",
+                error.guidance()
+            )),
+        }
+    } else {
+        report.skip("authenticated checks: set both Testnet environment variables to run them");
+    }
+
+    report.summary();
+    if report.failed > 0 {
+        return Err(format!("{} Spot Testnet acceptance check(s) failed", report.failed).into());
+    }
+    println!("read-only acceptance passed; no orders were submitted");
+    Ok(())
+}
+
+/// Checks credential presence without reading, printing, or logging values.
+fn credential_presence(key: Option<&str>, secret: Option<&str>) -> Result<(), String> {
+    let mut missing = Vec::new();
+    if key.is_none_or(|value| value.trim().is_empty()) {
+        missing.push("BINANCE_TESTNET_API_KEY");
+    }
+    if secret.is_none_or(|value| value.trim().is_empty()) {
+        missing.push("BINANCE_TESTNET_API_SECRET");
+    }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("credentials: missing {}", missing.join(", ")))
+    }
+}
+
+#[derive(Default)]
+struct AcceptanceReport {
+    passed: usize,
+    failed: usize,
+    skipped: usize,
+}
+
+impl AcceptanceReport {
+    fn pass(&mut self, message: impl std::fmt::Display) {
+        self.passed += 1;
+        println!("[PASS] {message}");
+    }
+
+    fn fail(&mut self, message: impl std::fmt::Display) {
+        self.failed += 1;
+        println!("[FAIL] {message}");
+    }
+
+    fn skip(&mut self, message: impl std::fmt::Display) {
+        self.skipped += 1;
+        println!("[SKIP] {message}");
+    }
+
+    fn summary(&self) {
+        println!(
+            "summary: {} passed, {} failed, {} skipped",
+            self.passed, self.failed, self.skipped
+        );
+    }
+}
+
 fn run_engine(config: BotConfig) -> AnyResult<()> {
+    let _lock = StateLock::acquire(&config.state_dir)?;
     let public = BinancePublicClient::new()?;
     let mut engine = build_engine(&config)?;
     let account = engine.account()?;
@@ -595,6 +782,7 @@ fn marked_equity(
 
 fn print_usage() {
     println!("trading-engine validate-config [config.toml]");
+    println!("trading-engine doctor --environment testnet [config.toml]");
     println!("trading-engine account|open-orders --environment testnet");
     println!("trading-engine reconcile --environment testnet [config.toml]");
     println!("trading-engine rules SYMBOL --environment testnet");
@@ -679,6 +867,33 @@ mod tests {
             config_timeframe(&args).unwrap(),
             trading_engine_core::TimeFrame::OneHour
         );
+    }
+
+    #[test]
+    fn credential_presence_reports_missing_variables_without_echoing_values() {
+        let missing = credential_presence(None, Some("not-a-real-secret")).unwrap_err();
+        assert!(missing.contains("BINANCE_TESTNET_API_KEY"));
+        assert!(!missing.contains("not-a-real-secret"));
+
+        let missing = credential_presence(Some("   "), None).unwrap_err();
+        assert!(missing.contains("BINANCE_TESTNET_API_SECRET"));
+
+        let both = credential_presence(None, None).unwrap_err();
+        assert!(both.contains("BINANCE_TESTNET_API_KEY"));
+        assert!(both.contains("BINANCE_TESTNET_API_SECRET"));
+
+        assert!(
+            credential_presence(Some(" public-test-key "), Some(" not-a-real-secret ")).is_ok()
+        );
+    }
+
+    #[test]
+    fn acceptance_report_counts_each_outcome() {
+        let mut report = AcceptanceReport::default();
+        report.pass("ok");
+        report.fail("bad");
+        report.skip("later");
+        assert_eq!((report.passed, report.failed, report.skipped), (1, 1, 1));
     }
 
     #[test]

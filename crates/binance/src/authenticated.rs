@@ -2,7 +2,8 @@ use std::{
     collections::HashMap,
     env, fmt,
     sync::atomic::{AtomicI64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use crate::{Decimal, OrderValidationError, OrderValidator};
@@ -15,6 +16,10 @@ use trading_engine_core::{Side, SymbolId};
 
 const TESTNET_REST_BASE: &str = "https://testnet.binance.vision/api";
 const RECEIVE_WINDOW_MS: u64 = 5_000;
+/// Signed GET requests are idempotent and may be retried. Signed POST and
+/// DELETE requests are never retried automatically.
+const MAX_GET_ATTEMPTS: usize = 3;
+const RETRY_BASE_MS: u64 = 150;
 type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug)]
@@ -51,6 +56,81 @@ impl fmt::Display for TestnetError {
 
 impl std::error::Error for TestnetError {}
 
+impl TestnetError {
+    #[must_use]
+    pub const fn code(&self) -> Option<i64> {
+        match self {
+            Self::Http { code, .. } => *code,
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_rate_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::Http { status: 429, .. }
+                | Self::Http {
+                    code: Some(-1003),
+                    ..
+                }
+        )
+    }
+
+    #[must_use]
+    pub const fn is_timestamp_error(&self) -> bool {
+        matches!(self.code(), Some(-1021))
+    }
+
+    #[must_use]
+    pub const fn is_auth_error(&self) -> bool {
+        matches!(
+            self,
+            Self::Http {
+                status: 401 | 403,
+                ..
+            } | Self::Http {
+                code: Some(-1022 | -2014 | -2015),
+                ..
+            }
+        )
+    }
+
+    /// Transient failures that a read-only request may retry.
+    #[must_use]
+    pub const fn is_transient(&self) -> bool {
+        match self {
+            Self::Transport(_) => true,
+            Self::Http { status, code, .. } => {
+                *status == 429 || *status >= 500 || matches!(code, Some(-1003 | -1007))
+            }
+            _ => false,
+        }
+    }
+
+    /// Operator-facing explanation for the most common Testnet failures.
+    #[must_use]
+    pub const fn guidance(&self) -> &'static str {
+        if self.is_auth_error() {
+            "check BINANCE_TESTNET_API_KEY and BINANCE_TESTNET_API_SECRET; Testnet keys differ from production keys"
+        } else if self.is_timestamp_error() {
+            "the local clock is outside the receive window; retry after server-time synchronization"
+        } else if self.is_rate_limit() {
+            "Binance rate limit reached; wait before retrying and reduce request frequency"
+        } else {
+            match self {
+                Self::MissingCredentials => {
+                    "set both Testnet environment variables in the current shell"
+                }
+                Self::Transport(_) => {
+                    "check network connectivity and that the Spot Testnet endpoint is reachable"
+                }
+                _ => "inspect the Binance response code and message",
+            }
+        }
+    }
+}
+
 /// API credentials intentionally have no `Debug` implementation.
 pub struct TestnetCredentials {
     api_key: String,
@@ -67,7 +147,12 @@ impl TestnetCredentials {
     }
 
     pub fn new(api_key: String, api_secret: String) -> Result<Self, TestnetError> {
-        if api_key.trim().is_empty() || api_secret.trim().is_empty() {
+        // Shells and editors often leave surrounding whitespace or a trailing
+        // newline. Binance keys are alphanumeric, so trimming is safe and
+        // avoids a confusing authentication failure.
+        let api_key = api_key.trim().to_owned();
+        let api_secret = api_secret.trim().to_owned();
+        if api_key.is_empty() || api_secret.is_empty() {
             return Err(TestnetError::MissingCredentials);
         }
         Ok(Self {
@@ -293,34 +378,82 @@ impl BinanceTestnetClient {
         &self,
         method: Method,
         path: &str,
-        mut params: Vec<(String, String)>,
+        params: Vec<(String, String)>,
     ) -> Result<T, TestnetError> {
-        params.push(("recvWindow".to_owned(), RECEIVE_WINDOW_MS.to_string()));
-        params.push((
-            "timestamp".to_owned(),
-            current_time_ms_with_offset(self.time_offset_ms.load(Ordering::Relaxed))?.to_string(),
-        ));
-        let encoded = encode_params(&params);
-        let signature = sign_query(&self.credentials.api_secret, &encoded)?;
-        let url = format!(
-            "{}{}?{}&signature={signature}",
-            self.base_url, path, encoded
-        );
-        let response = self
-            .client
-            .request(method, url)
-            .header("X-MBX-APIKEY", &self.credentials.api_key)
-            .send()
-            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
-        if !status.is_success() {
-            return Err(http_error(status, &body));
+        // Signed GETs are read-only and safe to repeat. Signed POSTs create
+        // orders, so an ambiguous failure must be reconciled by client ID
+        // rather than retried here.
+        let idempotent = method == Method::GET;
+        let max_attempts = if idempotent { MAX_GET_ATTEMPTS } else { 1 };
+        let mut last_error = None;
+        for attempt in 1..=max_attempts {
+            let mut attempt_params = params.clone();
+            attempt_params.push(("recvWindow".to_owned(), RECEIVE_WINDOW_MS.to_string()));
+            attempt_params.push((
+                "timestamp".to_owned(),
+                current_time_ms_with_offset(self.time_offset_ms.load(Ordering::Relaxed))?
+                    .to_string(),
+            ));
+            let encoded = encode_params(&attempt_params);
+            let signature = sign_query(&self.credentials.api_secret, &encoded)?;
+            let url = format!(
+                "{}{}?{}&signature={signature}",
+                self.base_url, path, encoded
+            );
+            let response = self
+                .client
+                .request(method.clone(), url)
+                .header("X-MBX-APIKEY", &self.credentials.api_key)
+                .send();
+            let mut retry_after = None;
+            let error = match response {
+                Ok(response) => {
+                    let status = response.status();
+                    retry_after = retry_after_seconds(response.headers());
+                    let body = response.text().map_err(|error| {
+                        TestnetError::Transport(error.without_url().to_string())
+                    })?;
+                    if status.is_success() {
+                        return serde_json::from_str(&body)
+                            .map_err(|error| TestnetError::Malformed(error.to_string()));
+                    }
+                    http_error(status, &body)
+                }
+                Err(error) => TestnetError::Transport(error.without_url().to_string()),
+            };
+            let can_retry = idempotent && attempt < max_attempts;
+            if can_retry && error.is_timestamp_error() && self.sync_time().is_ok() {
+                last_error = Some(error);
+                continue;
+            }
+            if can_retry && error.is_transient() {
+                thread::sleep(retry_delay(error.is_rate_limit(), retry_after, attempt));
+                last_error = Some(error);
+                continue;
+            }
+            return Err(error);
         }
-        serde_json::from_str(&body).map_err(|error| TestnetError::Malformed(error.to_string()))
+        Err(last_error.unwrap_or(TestnetError::InvalidInput(
+            "signed request retry loop ended unexpectedly",
+        )))
     }
+}
+
+fn retry_after_seconds(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+}
+
+fn retry_delay(rate_limited: bool, retry_after: Option<u64>, attempt: usize) -> Duration {
+    if rate_limited {
+        if let Some(seconds) = retry_after {
+            // Bound the wait so an unattended loop cannot stall for hours.
+            return Duration::from_secs(seconds.min(2));
+        }
+    }
+    Duration::from_millis(RETRY_BASE_MS * attempt as u64)
 }
 
 #[derive(Debug)]
@@ -546,6 +679,16 @@ mod tests {
     };
 
     fn mock_request(body: String) -> (BinanceTestnetClient, thread::JoinHandle<String>) {
+        let credentials =
+            TestnetCredentials::new("public-test-key".to_owned(), "not-a-real-secret".to_owned())
+                .unwrap();
+        mock_with_credentials(credentials, body)
+    }
+
+    fn mock_with_credentials(
+        credentials: TestnetCredentials,
+        body: String,
+    ) -> (BinanceTestnetClient, thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = thread::spawn(move || {
@@ -556,6 +699,40 @@ mod tests {
             let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             stream.write_all(response.as_bytes()).unwrap();
             request
+        });
+        (
+            BinanceTestnetClient::with_base_url(credentials, format!("http://{addr}")).unwrap(),
+            handle,
+        )
+    }
+
+    fn mock_sequence(
+        responses: Vec<(u16, String)>,
+    ) -> (BinanceTestnetClient, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut data = [0; 8192];
+                let size = stream.read(&mut data).unwrap();
+                requests.push(String::from_utf8_lossy(&data[..size]).to_string());
+                let reason = match status {
+                    200 => "OK",
+                    400 => "Bad Request",
+                    401 => "Unauthorized",
+                    429 => "Too Many Requests",
+                    500 => "Internal Server Error",
+                    _ => "Status",
+                };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nRetry-After: 0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+            requests
         });
         let credentials =
             TestnetCredentials::new("public-test-key".to_owned(), "not-a-real-secret".to_owned())
@@ -785,5 +962,136 @@ mod tests {
         assert_eq!(response.fills[0].trade_id, 9);
         assert_eq!(response.cumulative_quote_qty, "400");
         assert!(serde_json::from_str::<OrderStatus>("\"FUTURE_STATUS\"").is_err());
+    }
+
+    #[test]
+    fn signed_get_retries_rate_limit_then_succeeds() {
+        let (client, server) = mock_sequence(vec![
+            (
+                429,
+                r#"{"code":-1003,"msg":"Too many requests"}"#.to_owned(),
+            ),
+            (200, r#"{"canTrade":true,"balances":[]}"#.to_owned()),
+        ]);
+        let account = client.account().unwrap();
+        assert!(account.can_trade);
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests
+            .iter()
+            .all(|request| request.starts_with("GET /v3/account?")));
+    }
+
+    #[test]
+    fn timestamp_error_resynchronizes_and_retries_read_only_request() {
+        let (client, server) = mock_sequence(vec![
+            (
+                400,
+                r#"{"code":-1021,"msg":"Timestamp for this request is outside of the recvWindow."}"#
+                    .to_owned(),
+            ),
+            (200, r#"{"serverTime":1700000000000}"#.to_owned()),
+            (
+                200,
+                r#"{"canTrade":true,"balances":[]}"#.to_owned(),
+            ),
+        ]);
+        assert!(client.account().unwrap().can_trade);
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[0].starts_with("GET /v3/account?"));
+        assert!(requests[1].starts_with("GET /v3/time"));
+        assert!(requests[2].starts_with("GET /v3/account?"));
+    }
+
+    #[test]
+    fn signed_post_is_never_retried_after_a_server_error() {
+        use std::time::Instant;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut data = [0; 4096];
+            let size = stream.read(&mut data).unwrap();
+            let request = String::from_utf8_lossy(&data[..size]).to_string();
+            let body =
+                r#"{"code":-1007,"msg":"Timeout waiting for response from backend server."}"#;
+            let response = format!(
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let deadline = Instant::now() + Duration::from_millis(400);
+            let mut extra_connections = 0;
+            while Instant::now() < deadline {
+                match listener.accept() {
+                    Ok(_) => extra_connections += 1,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(_) => break,
+                }
+            }
+            (request, extra_connections)
+        });
+        let credentials =
+            TestnetCredentials::new("public-test-key".to_owned(), "not-a-real-secret".to_owned())
+                .unwrap();
+        let client =
+            BinanceTestnetClient::with_base_url(credentials, format!("http://{addr}")).unwrap();
+        let error = client
+            .market_order(
+                &SymbolId::parse("ETH/USDT").unwrap(),
+                Side::Buy,
+                "0.1",
+                "entry-1",
+            )
+            .unwrap_err();
+        assert!(matches!(error, TestnetError::Http { status: 500, .. }));
+        let (request, extra_connections) = handle.join().unwrap();
+        assert!(request.starts_with("POST /v3/order?"));
+        assert_eq!(extra_connections, 0);
+    }
+
+    #[test]
+    fn authentication_and_rate_limit_errors_are_classified_with_guidance() {
+        let (client, server) = mock_sequence(vec![(
+            401,
+            r#"{"code":-2015,"msg":"Invalid API-key, IP, or permissions for action."}"#.to_owned(),
+        )]);
+        let error = client.account().unwrap_err();
+        assert!(error.is_auth_error());
+        assert_eq!(error.code(), Some(-2015));
+        assert!(error.guidance().contains("BINANCE_TESTNET_API_KEY"));
+        server.join().unwrap();
+
+        let rate = TestnetError::Http {
+            status: 429,
+            code: Some(-1003),
+            message: "Too many requests".to_owned(),
+        };
+        assert!(rate.is_rate_limit());
+        assert!(rate.is_transient());
+        assert!(rate.guidance().contains("rate limit"));
+    }
+
+    #[test]
+    fn credentials_are_trimmed_before_they_reach_the_header() {
+        let credentials = TestnetCredentials::new(
+            " public-test-key \r\n".to_owned(),
+            " not-a-real-secret\n".to_owned(),
+        )
+        .unwrap();
+        let (client, server) =
+            mock_with_credentials(credentials, r#"{"canTrade":true,"balances":[]}"#.to_owned());
+        client.account().unwrap();
+        let request = server.join().unwrap();
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("x-mbx-apikey: public-test-key\r\n"));
+        assert!(!request.contains("not-a-real-secret"));
+        assert!(TestnetCredentials::new(" \n".to_owned(), "secret".to_owned()).is_err());
     }
 }
