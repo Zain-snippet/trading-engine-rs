@@ -36,7 +36,13 @@ This checklist tracks the Testnet integration end to end:
 - [x] Automated test suite
 - [x] Existing Python–Rust parity golden-test regression
 - [x] Documentation
-- [~] Final GitHub Actions verification for the latest follow-up changes
+- [x] GitHub Actions fmt/clippy/test verification for the pushed changes
+
+## Remote state
+
+- [P] Implementation, safety fixes, and documentation are committed to
+  `origin/main`.
+- [P] GitHub Actions (`fmt`, `clippy`, `test`) passed for the pushed changes.
 
 ## External verification still required
 
