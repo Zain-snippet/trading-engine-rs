@@ -216,13 +216,22 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     fn test_dir(name: &str) -> PathBuf {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("te-{name}-{}-{unique}", std::process::id()))
+        // The Windows clock is coarse enough that parallel tests can observe
+        // the same nanosecond value, so include a monotonic counter.
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "te-{name}-{}-{unique}-{sequence}",
+            std::process::id()
+        ))
     }
 
     #[test]

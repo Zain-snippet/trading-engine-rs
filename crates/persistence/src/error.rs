@@ -30,7 +30,7 @@ impl fmt::Display for PersistenceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(err) => write!(f, "I/O error: {err}"),
-            Self::Json(err) => write!(f, "JSON serialization error: {err}"),
+            Self::Json(err) => write!(f, "JSON state error: {err}"),
             Self::Csv(err) => write!(f, "CSV journal error: {err}"),
         }
     }

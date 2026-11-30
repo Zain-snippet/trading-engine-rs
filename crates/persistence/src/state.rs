@@ -199,11 +199,12 @@ pub struct StateStore {
 
 impl StateStore {
     /// Opens or creates the state file. Missing file starts from defaults.
+    /// A UTF-8 BOM (common when a Windows editor rewrites the file) is ignored.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, PersistenceError> {
         let path = path.into();
         let state = if path.exists() {
             let bytes = fs::read(&path)?;
-            serde_json::from_slice(&bytes)?
+            serde_json::from_slice(strip_utf8_bom(&bytes))?
         } else {
             BotState::default()
         };
@@ -284,6 +285,10 @@ impl StateStore {
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+fn strip_utf8_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)
+}
+
 fn write_unique_temp(dir: &Path, contents: &[u8]) -> Result<PathBuf, PersistenceError> {
     for _ in 0..100 {
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
@@ -351,7 +356,13 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("te-{name}-{}-{unique}", std::process::id()))
+        // The Windows clock is coarse enough that parallel tests can observe
+        // the same nanosecond value, so include a monotonic counter.
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "te-{name}-{}-{unique}-{sequence}",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -503,5 +514,19 @@ mod tests {
         std::fs::write(&path, r#"{"positions":{},"pending":{},"last_candle":{},"day":null,"day_start_equity":null,"paused_day":null,"halted":false,"sim":null,"closed":[]}"#).unwrap();
         let store = StateStore::open(&path).unwrap();
         assert!(store.state.exchange.is_none());
+    }
+
+    #[test]
+    fn state_file_with_utf8_bom_loads() {
+        let dir = test_dir("state-bom");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(
+            br#"{"positions":{},"pending":{},"last_candle":{},"day":null,"day_start_equity":null,"paused_day":null,"halted":true,"closed":[]}"#,
+        );
+        std::fs::write(&path, bytes).unwrap();
+        let store = StateStore::open(&path).unwrap();
+        assert!(store.state.halted);
     }
 }
