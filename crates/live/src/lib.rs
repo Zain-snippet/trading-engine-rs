@@ -50,6 +50,11 @@ pub enum LiveStepResult {
         client_order_id: String,
         reason: String,
     },
+    ProtectiveExitBlocked {
+        symbol: String,
+        quantity: String,
+        reason: String,
+    },
     AmbiguousSubmission {
         client_order_id: String,
     },
@@ -526,6 +531,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                     {
                         Ok(response) => response,
                         Err(message) => {
+                            self.store.state.halted = true;
                             self.store
                                 .update_exchange_order(&active.client_order_id, |order| {
                                     order.discrepancy =
@@ -566,7 +572,17 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                     .get(&key)
                     .cloned()
                     .unwrap_or(position);
-                let quantity = Decimal::parse(&position.qty.to_string())?;
+                let quantity = decimal_quantity_floor(position.qty)?;
+                let rules = self.validator.rules_for_symbol(symbol)?;
+                let quantity = quantity.floor_to_step(rules.market_quantity_step())?;
+                if !quantity.is_positive() {
+                    return Ok(LiveStepResult::ProtectiveExitBlocked {
+                        symbol: key,
+                        quantity: position.qty.to_string(),
+                        reason: "tracked position is below the exchange market quantity step"
+                            .to_owned(),
+                    });
+                }
                 let id = deterministic_client_order_id(symbol, Side::Sell, last.open_time());
                 self.submit(
                     symbol,
@@ -616,7 +632,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             if qty_f64 <= 0.0 {
                 LiveStepResult::NoAction
             } else {
-                let raw_qty = Decimal::parse(&qty_f64.to_string())?;
+                let raw_qty = decimal_quantity_floor(qty_f64)?;
                 let rules = self.validator.rules_for_symbol(symbol)?;
                 let quantity = raw_qty.floor_to_step(rules.market_quantity_step())?;
                 let stop = price - strategy.stop_mult() * atr;
@@ -702,13 +718,22 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         if !quantity.is_positive() {
             return Ok(LiveStepResult::NoAction);
         }
-        self.validator.validate_market_order(
+        if let Err(error) = self.validator.validate_market_order(
             symbol,
             side,
             quantity,
             context.reference_price,
             &context.free_balances,
-        )?;
+        ) {
+            if side == Side::Sell {
+                return Ok(LiveStepResult::ProtectiveExitBlocked {
+                    symbol: symbol.to_string(),
+                    quantity: quantity.to_string(),
+                    reason: error.to_string(),
+                });
+            }
+            return Err(error.into());
+        }
         let order = PersistedExchangeOrder {
             symbol: symbol.to_string(),
             side: side.as_str().to_ascii_uppercase(),
@@ -746,6 +771,9 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         ) {
             Ok(response) => response,
             Err(failure) => {
+                if failure.ambiguous {
+                    self.store.state.halted = true;
+                }
                 self.store.update_exchange_order(client_id, |record| {
                     record.status = if failure.ambiguous {
                         PersistedOrderStatus::Unknown
@@ -802,12 +830,20 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             Decimal::parse(&requested)?,
         );
         lifecycle.begin_submission()?;
-        lifecycle.reconcile_order(response)?;
+        if let Err(error) = lifecycle.reconcile_order(response) {
+            let reason = format!("exchange order response is inconsistent: {error}");
+            self.require_reconciliation(&client_id, &reason)?;
+            return Ok(LiveStepResult::NeedsReconciliation {
+                client_order_id: client_id,
+                reason,
+            });
+        }
         self.store.update_exchange_order(&client_id, |record| {
             record.status = persist_status(response.status);
             record.exchange_order_id = Some(response.order_id.to_string());
             record.executed_qty = response.executed_qty.clone();
             record.cumulative_quote_qty = response.cumulative_quote_qty.clone();
+            record.discrepancy = None;
             record.atr = atr.or(record.atr);
             record.stop_price = stop
                 .map(|value| value.to_string())
@@ -817,9 +853,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         let trades = match self.broker.my_trades(symbol, response.order_id) {
             Ok(trades) => trades,
             Err(reason) => {
-                self.store.update_exchange_order(&client_id, |record| {
-                    record.discrepancy = Some(reason.clone())
-                })?;
+                self.require_reconciliation(&client_id, &reason)?;
                 return Ok(LiveStepResult::NeedsReconciliation {
                     client_order_id: client_id,
                     reason,
@@ -835,9 +869,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             .is_some_and(|order| order.side == "BUY");
         if trades.iter().any(|trade| trade.is_buyer != order_is_buy) {
             let reason = "exchange trade side differs from persisted order side".to_owned();
-            self.store.update_exchange_order(&client_id, |record| {
-                record.discrepancy = Some(reason.clone())
-            })?;
+            self.require_reconciliation(&client_id, &reason)?;
             return Ok(LiveStepResult::NeedsReconciliation {
                 client_order_id: client_id,
                 reason,
@@ -848,20 +880,27 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                 Ok(ledger) => ledger,
                 Err(error) => {
                     let reason = error.to_string();
-                    self.store.update_exchange_order(&client_id, |record| {
-                        record.discrepancy = Some(reason.clone())
-                    })?;
+                    self.require_reconciliation(&client_id, &reason)?;
                     return Ok(LiveStepResult::NeedsReconciliation {
                         client_order_id: client_id,
                         reason,
                     });
                 }
             };
-        if let Err(error) = ledger.verify_executed_qty(Decimal::parse(&response.executed_qty)?) {
+        let executed_qty = match Decimal::parse(&response.executed_qty) {
+            Ok(quantity) => quantity,
+            Err(error) => {
+                let reason = format!("invalid executed quantity in exchange response: {error}");
+                self.require_reconciliation(&client_id, &reason)?;
+                return Ok(LiveStepResult::NeedsReconciliation {
+                    client_order_id: client_id,
+                    reason,
+                });
+            }
+        };
+        if let Err(error) = ledger.verify_executed_qty(executed_qty) {
             let reason = error.to_string();
-            self.store.update_exchange_order(&client_id, |record| {
-                record.discrepancy = Some(reason.clone())
-            })?;
+            self.require_reconciliation(&client_id, &reason)?;
             return Ok(LiveStepResult::NeedsReconciliation {
                 client_order_id: client_id,
                 reason,
@@ -882,9 +921,21 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             .collect();
         // Persist position mutations and the deduplication ledger together.
         // A crash can therefore neither lose applied fills nor apply them twice.
+        let state_before_applying_fills = self.store.state.clone();
         let mut journal_entries = Vec::with_capacity(new_trades.len());
         for trade in new_trades {
-            journal_entries.push(self.apply_trade(symbol, response, &trade, atr, reason)?);
+            match self.apply_trade(symbol, response, &trade, atr, reason) {
+                Ok(entry) => journal_entries.push(entry),
+                Err(error) => {
+                    self.store.state = state_before_applying_fills;
+                    let reason = format!("could not account for an exchange fill: {error}");
+                    self.require_reconciliation(&client_id, &reason)?;
+                    return Ok(LiveStepResult::NeedsReconciliation {
+                        client_order_id: client_id,
+                        reason,
+                    });
+                }
+            }
         }
         if let Some(record) = self
             .store
@@ -919,6 +970,15 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             status: response.status,
             executed_qty: response.executed_qty.clone(),
         })
+    }
+
+    fn require_reconciliation(&mut self, client_id: &str, reason: &str) -> Result<(), LiveError> {
+        self.store.state.halted = true;
+        self.store.update_exchange_order(client_id, |record| {
+            record.discrepancy = Some(reason.to_owned());
+        })?;
+        self.store.save()?;
+        Ok(())
     }
 
     fn apply_trade(
@@ -1118,6 +1178,28 @@ fn validate_candles(candles: &[Candle]) -> Result<(), LiveError> {
         ));
     }
     Ok(())
+}
+
+/// Converts persisted/sized f64 quantities to the exchange's maximum decimal
+/// scale by truncating excess binary-float digits before exact step flooring.
+/// Truncation is deliberate: it cannot round a sell above the tracked amount.
+fn decimal_quantity_floor(value: f64) -> Result<Decimal, LiveError> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(LiveError::InvalidMarketData(
+            "quantity must be finite and non-negative",
+        ));
+    }
+    let text = value.to_string();
+    let canonical = if let Some((whole, fraction)) = text.split_once('.') {
+        if fraction.len() > 18 {
+            format!("{whole}.{}", &fraction[..18])
+        } else {
+            text
+        }
+    } else {
+        text
+    };
+    Decimal::parse(&canonical).map_err(Into::into)
 }
 
 fn persist_status(status: OrderStatus) -> PersistedOrderStatus {

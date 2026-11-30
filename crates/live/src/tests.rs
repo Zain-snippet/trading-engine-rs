@@ -1,4 +1,8 @@
-use std::{collections::HashMap, env, fs};
+use std::{
+    collections::HashMap,
+    env, fs,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use chrono::NaiveDate;
 use trading_engine_binance::{BinanceTrade, Decimal, ExchangeSymbol, OrderStatus, OrderValidator};
@@ -216,12 +220,23 @@ fn rules_for(symbols: &[&str]) -> OrderValidator {
     OrderValidator::new(metadata.iter()).unwrap()
 }
 
-fn engine(enter: bool) -> (TestnetEngine<FakeBroker>, std::path::PathBuf) {
-    let dir = env::temp_dir().join(format!(
-        "live-engine-{}-{}",
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// Returns a process-unique temporary directory. A monotonic counter is
+/// included because the Windows system clock is coarse enough that parallel
+/// tests can observe the same nanosecond timestamp and then share (and
+/// corrupt) one directory.
+fn temp_dir(label: &str) -> std::path::PathBuf {
+    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    env::temp_dir().join(format!(
+        "{label}-{}-{}-{sequence}",
         std::process::id(),
         chrono::Utc::now().timestamp_nanos_opt().unwrap()
-    ));
+    ))
+}
+
+fn engine(enter: bool) -> (TestnetEngine<FakeBroker>, std::path::PathBuf) {
+    let dir = temp_dir("live-engine");
     fs::create_dir_all(&dir).unwrap();
     let config = BotConfig {
         symbols: vec![trading_engine_config::SymbolConfig::new(
@@ -404,12 +419,54 @@ fn base_asset_buy_commission_reduces_received_quantity_without_double_counting_c
 }
 
 #[test]
-fn engine_tracks_independent_positions_for_multiple_symbols() {
-    let dir = env::temp_dir().join(format!(
-        "live-multi-symbol-{}-{}",
-        std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap()
+fn protective_exit_sells_exchange_step_and_keeps_untradable_dust_visible() {
+    let (mut engine, _) = engine(true);
+    engine.broker.commission = Some(("0.0005".to_owned(), "ETH".to_owned()));
+    engine
+        .step(
+            &symbol(),
+            &candles(1),
+            &context("2000", "1000", "0", false, false),
+        )
+        .unwrap();
+    let initial_qty = engine.state().positions["ETH/USDT"].qty;
+    assert!((initial_qty - 0.4965).abs() < 1e-9);
+
+    engine.broker.commission = Some(("0.1".to_owned(), "USDT".to_owned()));
+    let result = engine
+        .step(
+            &symbol(),
+            &candles(2),
+            &context("1900", "0", "0.4965", false, true),
+        )
+        .unwrap();
+    assert!(matches!(
+        result,
+        LiveStepResult::OrderSubmitted {
+            status: OrderStatus::Filled,
+            ..
+        }
     ));
+    assert!((engine.state().positions["ETH/USDT"].qty - 0.0005).abs() < 1e-9);
+
+    let result = engine
+        .step(
+            &symbol(),
+            &candles(3),
+            &context("1900", "0", "0.0005", true, true),
+        )
+        .unwrap();
+    assert!(matches!(
+        result,
+        LiveStepResult::ProtectiveExitBlocked { .. }
+    ));
+    assert_eq!(engine.broker.submissions.len(), 2);
+    assert!(engine.state().positions.contains_key("ETH/USDT"));
+}
+
+#[test]
+fn engine_tracks_independent_positions_for_multiple_symbols() {
+    let dir = temp_dir("live-multi-symbol");
     fs::create_dir_all(&dir).unwrap();
     let btc = SymbolId::parse("BTC/USDT").unwrap();
     let config = BotConfig {
@@ -523,6 +580,15 @@ fn restart_queries_ambiguous_client_id_restores_actual_fill_and_records_balance_
         .unwrap();
     assert!(matches!(result, LiveStepResult::AmbiguousSubmission { .. }));
     assert!(engine.state().positions.is_empty());
+    assert!(engine.state().halted);
+    let gated = engine
+        .step(
+            &symbol(),
+            &candles(2),
+            &context("2000", "1000", "0", false, false),
+        )
+        .unwrap();
+    assert!(matches!(gated, LiveStepResult::EntryBlocked(_)));
     let broker = std::mem::take(&mut engine.broker);
     drop(engine);
 
@@ -562,6 +628,14 @@ fn restart_queries_ambiguous_client_id_restores_actual_fill_and_records_balance_
         .unwrap()
         .is_empty());
     assert!((restarted.state().positions["ETH/USDT"].qty - 0.497).abs() < 1e-9);
+    assert!(restarted
+        .state()
+        .exchange
+        .as_ref()
+        .unwrap()
+        .orders
+        .values()
+        .all(|order| order.discrepancy.is_none()));
 
     let mismatch = HashMap::from([("ETH".to_owned(), Decimal::parse("0.3").unwrap())]);
     let findings = restarted.reconcile_startup(&mismatch).unwrap();
