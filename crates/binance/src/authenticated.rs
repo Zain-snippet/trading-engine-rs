@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     env, fmt,
+    sync::atomic::{AtomicI64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -80,6 +81,9 @@ pub struct BinanceTestnetClient {
     client: Client,
     base_url: String,
     credentials: TestnetCredentials,
+    /// Difference between Binance server time and the local clock, in
+    /// milliseconds. Updated by [`Self::sync_time`].
+    time_offset_ms: AtomicI64,
 }
 
 impl BinanceTestnetClient {
@@ -104,7 +108,41 @@ impl BinanceTestnetClient {
             client,
             base_url,
             credentials,
+            time_offset_ms: AtomicI64::new(0),
         })
+    }
+
+    /// Synchronizes signed-request timestamps with Binance server time.
+    ///
+    /// Binance rejects signed requests whose timestamp falls outside the
+    /// receive window (default here: 5 seconds). Calling this after a long
+    /// sleep, a VM resume, or a host clock correction avoids `-1021` failures.
+    pub fn sync_time(&self) -> Result<(), TestnetError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ServerTime {
+            server_time: i64,
+        }
+
+        let response = self
+            .client
+            .get(format!("{}/v3/time", self.base_url))
+            .send()
+            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
+        let status = response.status();
+        let body = response
+            .text()
+            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
+        if !status.is_success() {
+            return Err(http_error(status, &body));
+        }
+        let server: ServerTime = serde_json::from_str(&body)
+            .map_err(|error| TestnetError::Malformed(error.to_string()))?;
+        let local = i64::try_from(current_time_ms()?)
+            .map_err(|_| TestnetError::InvalidInput("system clock is outside supported range"))?;
+        self.time_offset_ms
+            .store(server.server_time.saturating_sub(local), Ordering::Relaxed);
+        Ok(())
     }
 
     /// Signed `GET /api/v3/account`.
@@ -258,7 +296,10 @@ impl BinanceTestnetClient {
         mut params: Vec<(String, String)>,
     ) -> Result<T, TestnetError> {
         params.push(("recvWindow".to_owned(), RECEIVE_WINDOW_MS.to_string()));
-        params.push(("timestamp".to_owned(), current_time_ms()?.to_string()));
+        params.push((
+            "timestamp".to_owned(),
+            current_time_ms_with_offset(self.time_offset_ms.load(Ordering::Relaxed))?.to_string(),
+        ));
         let encoded = encode_params(&params);
         let signature = sign_query(&self.credentials.api_secret, &encoded)?;
         let url = format!(
@@ -334,6 +375,18 @@ fn current_time_ms() -> Result<u64, TestnetError> {
         .as_millis();
     u64::try_from(millis)
         .map_err(|_| TestnetError::InvalidInput("system clock is outside supported range"))
+}
+
+fn current_time_ms_with_offset(offset_ms: i64) -> Result<u64, TestnetError> {
+    let local = i64::try_from(current_time_ms()?)
+        .map_err(|_| TestnetError::InvalidInput("system clock is outside supported range"))?;
+    let adjusted = local
+        .checked_add(offset_ms)
+        .ok_or(TestnetError::InvalidInput(
+            "system clock adjustment overflowed",
+        ))?;
+    u64::try_from(adjusted)
+        .map_err(|_| TestnetError::InvalidInput("system clock is before Unix epoch"))
 }
 
 fn encode_params(params: &[(String, String)]) -> String {
@@ -519,6 +572,53 @@ mod tests {
             sign_query(&"\x0b".repeat(20), "Hi There").unwrap(),
             "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
         );
+    }
+
+    #[test]
+    fn server_time_offset_is_applied_to_signed_requests() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_time = 1_700_000_000_000_i64;
+        let handle = thread::spawn(move || {
+            let bodies = [
+                format!(r#"{{"serverTime":{server_time}}}"#),
+                r#"{"canTrade":true,"balances":[]}"#.to_owned(),
+            ];
+            let mut requests = Vec::new();
+            for body in bodies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut data = [0; 4096];
+                let size = stream.read(&mut data).unwrap();
+                requests.push(String::from_utf8_lossy(&data[..size]).to_string());
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+            requests
+        });
+        let credentials =
+            TestnetCredentials::new("public-test-key".to_owned(), "not-a-real-secret".to_owned())
+                .unwrap();
+        let client =
+            BinanceTestnetClient::with_base_url(credentials, format!("http://{addr}")).unwrap();
+        client.sync_time().unwrap();
+        client.account().unwrap();
+        let requests = handle.join().unwrap();
+        assert!(requests[0].starts_with("GET /v3/time"));
+        assert!(requests[1].starts_with("GET /v3/account?"));
+        let timestamp = requests[1]
+            .split("timestamp=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap()
+            .parse::<i64>()
+            .unwrap();
+        assert!(timestamp >= server_time);
+        assert!(timestamp - server_time < 5_000);
     }
 
     #[test]
