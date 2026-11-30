@@ -1,4 +1,12 @@
-use std::{collections::HashMap, env, error::Error, fs, path::PathBuf, thread, time::Duration};
+use std::{
+    collections::HashMap,
+    env,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
 
 use chrono::Utc;
 use trading_engine_binance::{BinancePublicClient, BinanceTestnetClient, Decimal, OrderValidator};
@@ -30,7 +38,7 @@ fn run() -> AnyResult<()> {
     match command.as_str() {
         "help" | "--help" | "-h" => print_usage(),
         "validate-config" => {
-            let path = rest
+            let path = positional_args(&rest)
                 .first()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| "config.toml".into());
@@ -45,7 +53,7 @@ fn run() -> AnyResult<()> {
         "pause" | "kill" | "resume" | "stop" => control(&command, config_path(&rest))?,
         "account" | "open-orders" => {
             require_testnet(&rest)?;
-            let client = BinanceTestnetClient::from_env()?;
+            let client = testnet_client()?;
             if command == "account" {
                 let account = client.account()?;
                 println!("Spot Testnet account can_trade={}", account.can_trade);
@@ -92,8 +100,9 @@ fn run() -> AnyResult<()> {
         }
         "candles" => {
             require_testnet(&rest)?;
-            let symbol_text = rest
+            let symbol_text = positional_args(&rest)
                 .first()
+                .copied()
                 .ok_or("usage: trading-engine candles SYMBOL --environment testnet")?;
             let symbol = SymbolId::parse(symbol_text)?;
             let public = BinancePublicClient::new()?;
@@ -116,7 +125,9 @@ fn run() -> AnyResult<()> {
         "rules" => {
             require_testnet(&rest)?;
             let symbol = SymbolId::parse(
-                rest.first()
+                positional_args(&rest)
+                    .first()
+                    .copied()
                     .ok_or("usage: trading-engine rules SYMBOL --environment testnet")?,
             )?;
             let client = BinancePublicClient::new()?;
@@ -144,19 +155,52 @@ fn run() -> AnyResult<()> {
 }
 
 fn require_testnet(args: &[String]) -> AnyResult<()> {
-    if args
+    let requested = args
         .windows(2)
-        .any(|pair| pair[0] == "--environment" && pair[1] == "testnet")
-    {
-        Ok(())
-    } else {
-        Err("pass --environment testnet explicitly; this application has no production mode".into())
+        .find(|pair| pair[0] == "--environment")
+        .map(|pair| pair[1].as_str())
+        .or_else(|| {
+            args.iter()
+                .find_map(|arg| arg.strip_prefix("--environment="))
+        });
+    match requested {
+        Some("testnet") => Ok(()),
+        Some(other) => Err(format!(
+            "unsupported environment {other:?}; only --environment testnet is available"
+        )
+        .into()),
+        None => Err(
+            "pass --environment testnet explicitly; this application has no production mode".into(),
+        ),
     }
 }
 
+/// Returns positional arguments while skipping option flags and their values.
+/// This prevents a flag value such as the `testnet` in
+/// `--environment testnet` from being mistaken for a config path.
+fn positional_args(args: &[String]) -> Vec<&str> {
+    let mut positional = Vec::new();
+    let mut skip_value = false;
+    for arg in args {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if arg == "--environment" || arg == "--interval" {
+            skip_value = true;
+            continue;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        positional.push(arg.as_str());
+    }
+    positional
+}
+
 fn config_path(args: &[String]) -> PathBuf {
-    args.iter()
-        .find(|arg| !arg.starts_with('-'))
+    positional_args(args)
+        .first()
         .map(PathBuf::from)
         .unwrap_or_else(|| "config.toml".into())
 }
@@ -166,13 +210,33 @@ fn config_timeframe(args: &[String]) -> AnyResult<trading_engine_core::TimeFrame
         .windows(2)
         .find(|pair| pair[0] == "--interval")
         .map(|pair| pair[1].as_str())
+        .or_else(|| args.iter().find_map(|arg| arg.strip_prefix("--interval=")))
         .unwrap_or("4h");
     Ok(trading_engine_core::TimeFrame::parse(interval)?)
 }
 
-fn read_config(path: &PathBuf) -> AnyResult<BotConfig> {
-    let source = fs::read_to_string(path)?;
-    Ok(BotConfig::from_toml_str(&source)?)
+fn read_config(path: &Path) -> AnyResult<BotConfig> {
+    let source = fs::read_to_string(path).map_err(|error| {
+        format!(
+            "could not read configuration file {}: {error}",
+            path.display()
+        )
+    })?;
+    // Windows editors commonly save UTF-8 with a BOM; TOML parsers reject it.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(&source);
+    BotConfig::from_toml_str(source)
+        .map_err(|error| format!("invalid configuration file {}: {error}", path.display()).into())
+}
+
+/// Builds the authenticated Testnet client and best-effort synchronizes its
+/// signed-request clock with Binance server time. A failed sync is non-fatal:
+/// the client continues with the host clock and reports a warning.
+fn testnet_client() -> AnyResult<BinanceTestnetClient> {
+    let client = BinanceTestnetClient::from_env()?;
+    if let Err(error) = client.sync_time() {
+        eprintln!("warning: could not synchronize with Spot Testnet server time: {error}");
+    }
+    Ok(client)
 }
 
 fn control(command: &str, path: PathBuf) -> AnyResult<()> {
@@ -181,6 +245,9 @@ fn control(command: &str, path: PathBuf) -> AnyResult<()> {
     let pause = config.state_dir.join("PAUSE");
     let kill = config.state_dir.join("KILL");
     let stop = config.state_dir.join("STOP");
+    if matches!(command, "stop" | "kill") {
+        warn_if_open_positions(&config.state_dir)?;
+    }
     match command {
         "pause" => fs::write(pause, "new entries paused\n")?,
         "kill" => fs::write(kill, "new entries killed\n")?,
@@ -224,6 +291,31 @@ fn control(command: &str, path: PathBuf) -> AnyResult<()> {
     Ok(())
 }
 
+fn warn_if_open_positions(state_dir: &Path) -> AnyResult<()> {
+    let state_path = state_dir.join("testnet-state.json");
+    if !state_path.exists() {
+        return Ok(());
+    }
+    let store = StateStore::open(&state_path)?;
+    if store.state.positions.is_empty() {
+        return Ok(());
+    }
+    eprintln!(
+        "WARNING: {} tracked position(s) remain open.",
+        store.state.positions.len()
+    );
+    eprintln!(
+        "Protective exits are process-polled market orders, not exchange-native stop orders."
+    );
+    eprintln!(
+        "If this process stops or loses connectivity, those exits will not run until it restarts."
+    );
+    for (symbol, position) in &store.state.positions {
+        eprintln!("  {symbol}: qty={} stop={}", position.qty, position.stop);
+    }
+    Ok(())
+}
+
 fn show_status(path: PathBuf) -> AnyResult<()> {
     let config = read_config(&path)?;
     let store = StateStore::open(config.state_dir.join("testnet-state.json"))?;
@@ -239,6 +331,11 @@ fn show_status(path: PathBuf) -> AnyResult<()> {
         println!(
             "{symbol}\tqty={} entry={} stop={}",
             position.qty, position.entry, position.stop
+        );
+    }
+    if !store.state.positions.is_empty() {
+        println!(
+            "warning: protective exits are process-polled and require this process to stay running."
         );
     }
     if let Some(exchange) = store.state.exchange {
@@ -284,49 +381,62 @@ fn run_engine(config: BotConfig) -> AnyResult<()> {
     );
 
     loop {
-        for symbol_config in &config.symbols {
-            let account = engine.account()?;
-            let marks = ticker_marks(&public, &config.symbols)?;
-            let mark = marks
-                .get(&symbol_config.symbol)
-                .copied()
-                .ok_or("missing configured ticker mark")?;
-            let account_equity = marked_equity(&config, engine.state(), &account.balances, &marks)?;
-            let free = free_balances(&account.balances)?;
-            let delay_seconds = i64::try_from(config.candle_delay_s).unwrap_or(i64::MAX / 1000);
-            let decision_time = Utc::now()
-                .timestamp_millis()
-                .saturating_sub(delay_seconds.saturating_mul(1000));
-            let now = Timestamp::from_millis(decision_time)?;
-            let limit = config.history.min(1000) as u16;
-            let candles =
-                public.completed_klines(&symbol_config.symbol, config.timeframe, limit, now)?;
-            let context = RiskContext {
-                reference_price: Decimal::parse(&mark.to_string())?,
-                equity: account_equity,
-                free_balances: free,
-                today_utc: Utc::now().date_naive(),
-                pause_active: config.state_dir.join("PAUSE").exists()
-                    || config.state_dir.join("STOP").exists(),
-                kill_active: config.state_dir.join("KILL").exists() || !account.can_trade,
-            };
-            match engine.step(&symbol_config.symbol, &candles, &context)? {
-                LiveStepResult::NoAction
-                | LiveStepResult::DuplicateCandle
-                | LiveStepResult::Warmup => {}
-                result => println!("{}: {result:?}", symbol_config.symbol),
-            }
-        }
-        let account = engine.account()?;
-        let findings = engine.reconcile_startup(&total_balances(&account.balances)?)?;
-        for finding in findings {
-            eprintln!("reconciliation: {finding}");
+        if let Err(error) = run_cycle(&config, &public, &mut engine) {
+            eprintln!(
+                "cycle error: {error}; keeping the process alive and retrying in {}s",
+                config.poll_s
+            );
         }
         if config.state_dir.join("STOP").exists() && safe_to_stop(engine.state()) {
             println!("stop complete: no tracked positions remain");
             break;
         }
         thread::sleep(Duration::from_secs(config.poll_s));
+    }
+    Ok(())
+}
+
+fn run_cycle(
+    config: &BotConfig,
+    public: &BinancePublicClient,
+    engine: &mut TestnetEngine<BinanceTestnetClient>,
+) -> AnyResult<()> {
+    let marks = ticker_marks(public, &config.symbols)?;
+    let delay_seconds = i64::try_from(config.candle_delay_s).unwrap_or(i64::MAX / 1000);
+    let decision_time = Utc::now()
+        .timestamp_millis()
+        .saturating_sub(delay_seconds.saturating_mul(1000));
+    let now = Timestamp::from_millis(decision_time)?;
+    let limit = config.history.min(1000) as u16;
+    for symbol_config in &config.symbols {
+        let account = engine.account()?;
+        let mark = marks
+            .get(&symbol_config.symbol)
+            .copied()
+            .ok_or("missing configured ticker mark")?;
+        let account_equity = marked_equity(config, engine.state(), &account.balances, &marks)?;
+        let free = free_balances(&account.balances)?;
+        let candles =
+            public.completed_klines(&symbol_config.symbol, config.timeframe, limit, now)?;
+        let context = RiskContext {
+            reference_price: Decimal::parse(&mark.to_string())?,
+            equity: account_equity,
+            free_balances: free,
+            today_utc: Utc::now().date_naive(),
+            pause_active: config.state_dir.join("PAUSE").exists()
+                || config.state_dir.join("STOP").exists(),
+            kill_active: config.state_dir.join("KILL").exists() || !account.can_trade,
+        };
+        match engine.step(&symbol_config.symbol, &candles, &context)? {
+            LiveStepResult::NoAction | LiveStepResult::DuplicateCandle | LiveStepResult::Warmup => {
+            }
+            result => println!("{}: {result:?}", symbol_config.symbol),
+        }
+    }
+    let account = engine.account()?;
+    let findings = engine.reconcile_startup(&total_balances(&account.balances)?)?;
+    for finding in findings {
+        eprintln!("reconciliation: {finding}");
     }
     Ok(())
 }
@@ -371,7 +481,7 @@ fn fill_quantity_is_accounted(order: &PersistedExchangeOrder) -> bool {
 }
 
 fn build_engine(config: &BotConfig) -> AnyResult<TestnetEngine<BinanceTestnetClient>> {
-    let client = BinanceTestnetClient::from_env()?;
+    let client = testnet_client()?;
     let mut metadata = Vec::new();
     for symbol_config in &config.symbols {
         metadata.extend(client.exchange_info(Some(&symbol_config.symbol))?.symbols);
@@ -496,9 +606,23 @@ fn print_usage() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use trading_engine_persistence::{
-        ExchangeState, PersistedExchangeFill, PersistedExchangeOrder, ReconciliationDiscrepancy,
+        ExchangeState, PersistedExchangeFill, PersistedExchangeOrder, PersistedPosition,
+        ReconciliationDiscrepancy,
     };
+
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    /// Returns a process-unique temporary directory. A monotonic counter is
+    /// included because the Windows system clock is coarse enough that parallel
+    /// tests can observe the same nanosecond timestamp and then share one
+    /// directory.
+    fn temp_root(label: &str) -> PathBuf {
+        let suffix = chrono::Utc::now().timestamp_nanos_opt().unwrap();
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        env::temp_dir().join(format!("{label}-{suffix}-{sequence}"))
+    }
 
     #[test]
     fn example_config_is_valid_and_exchange_requires_explicit_testnet() {
@@ -507,13 +631,124 @@ mod tests {
         assert_eq!(config.symbols.len(), 2);
         assert!(require_testnet(&["--environment".into(), "testnet".into()]).is_ok());
         assert!(require_testnet(&["--environment".into(), "production".into()]).is_err());
+        assert!(require_testnet(&["--environment=testnet".into()]).is_ok());
+        assert!(require_testnet(&["--environment=production".into()]).is_err());
         assert!(require_testnet(&[]).is_err());
     }
 
     #[test]
+    fn documented_environment_flag_does_not_shadow_the_config_path() {
+        let args = |values: &[&str]| -> Vec<String> {
+            values.iter().map(|value| (*value).to_owned()).collect()
+        };
+        assert_eq!(
+            config_path(&args(&["--environment", "testnet", "config.toml"])),
+            PathBuf::from("config.toml")
+        );
+        assert_eq!(
+            config_path(&args(&["config.toml", "--environment", "testnet"])),
+            PathBuf::from("config.toml")
+        );
+        assert_eq!(
+            config_path(&args(&["--environment=testnet", "config.toml"])),
+            PathBuf::from("config.toml")
+        );
+        assert_eq!(
+            config_path(&args(&["--environment", "testnet"])),
+            PathBuf::from("config.toml")
+        );
+    }
+
+    #[test]
+    fn positional_arguments_skip_option_values() {
+        let args: Vec<String> = ["ETH/USDT", "--interval", "4h", "--environment", "testnet"]
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect();
+        assert_eq!(positional_args(&args), vec!["ETH/USDT"]);
+        assert_eq!(
+            config_timeframe(&args).unwrap(),
+            trading_engine_core::TimeFrame::FourHour
+        );
+        let args: Vec<String> = ["--interval=1h", "ETH/USDT", "--environment=testnet"]
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect();
+        assert_eq!(positional_args(&args), vec!["ETH/USDT"]);
+        assert_eq!(
+            config_timeframe(&args).unwrap(),
+            trading_engine_core::TimeFrame::OneHour
+        );
+    }
+
+    #[test]
+    fn read_config_error_names_the_missing_path() {
+        let error = read_config(Path::new("definitely-missing-config.toml"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("definitely-missing-config.toml"));
+    }
+
+    #[test]
+    fn config_with_utf8_bom_is_accepted() {
+        let root = temp_root("testnet-cli-bom");
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.toml");
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes
+            .extend_from_slice(b"symbols = [{ symbol = \"ETH/USDT\", entry_n = 2, exit_n = 1 }]\n");
+        fs::write(&path, bytes).unwrap();
+        let config = read_config(&path).unwrap();
+        assert_eq!(config.symbols.len(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stop_command_warns_but_still_writes_marker_with_open_position() {
+        let root = temp_root("testnet-cli-stop");
+        let state_dir = root.join("state");
+        let log_dir = root.join("logs");
+        fs::create_dir_all(&state_dir).unwrap();
+        let path_text = |path: &PathBuf| path.to_string_lossy().replace('\\', "/");
+        let config_path = root.join("config.toml");
+        fs::write(
+            &config_path,
+            format!(
+                "symbols = [{{ symbol = \"ETH/USDT\", entry_n = 2, exit_n = 1 }}]\nstate_dir = \"{}\"\nlog_dir = \"{}\"\n",
+                path_text(&state_dir),
+                path_text(&log_dir)
+            ),
+        )
+        .unwrap();
+        let mut store = StateStore::open(state_dir.join("testnet-state.json")).unwrap();
+        store
+            .update(|state| {
+                state.positions.insert(
+                    "ETH/USDT".to_owned(),
+                    PersistedPosition {
+                        qty: 0.5,
+                        entry: 2_000.0,
+                        stop: 1_900.0,
+                        atr: 50.0,
+                        entry_time: "2024-01-01T00:00:00Z".to_owned(),
+                        candle: "1704067200000".to_owned(),
+                        entry_fee: 0.0,
+                        client_id: "test-entry".to_owned(),
+                        order_id: "1".to_owned(),
+                        risk_quote: 50.0,
+                    },
+                );
+            })
+            .unwrap();
+
+        control("stop", config_path).unwrap();
+        assert!(state_dir.join("STOP").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn resume_refuses_to_clear_control_markers_with_unresolved_reconciliation() {
-        let suffix = chrono::Utc::now().timestamp_nanos_opt().unwrap();
-        let root = env::temp_dir().join(format!("testnet-cli-{suffix}"));
+        let root = temp_root("testnet-cli");
         let state_dir = root.join("state");
         let log_dir = root.join("logs");
         fs::create_dir_all(&state_dir).unwrap();
