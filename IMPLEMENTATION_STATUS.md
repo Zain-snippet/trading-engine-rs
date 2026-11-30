@@ -19,7 +19,7 @@ This checklist tracks the Testnet integration end to end:
 - [x] Quantity and price validation
 - [x] Order submission
 - [x] Order-status tracking
-- [x] Exchange-rejection handling without position or resubmission
+- [P] Exchange-rejection handling without position or resubmission
 - [x] Partial-fill reconciliation
 - [x] Ambiguous timeout recovery
 - [x] Duplicate-order prevention
@@ -47,8 +47,10 @@ This checklist tracks the Testnet integration end to end:
 - [P] Implementation, safety fixes, and documentation are committed to
   `origin/main`.
 - [P] GitHub Actions (`fmt`, `clippy`, `test`) passed for the pushed changes.
-- Verified remote commit `f3259594a8b50995b3f4e968088493fc12f7361e`; CI run
-  `46517088317` completed successfully.
+- Verified remote commit `4c25c84fdeba84fda56fc78f9f45297b86356bc1`; CI run
+  `46518177337` completed successfully. Earlier milestone commits
+  `f3259594a8b50995b3f4e968088493fc12f7361e` (CI `46517088317`) and
+  `b3a6d8dfd4b89f5eac9a126e1f629b54bfb32300` (CI `46517357892`) also passed.
 
 ## External verification still required
 
