@@ -32,9 +32,9 @@ This checklist tracks the Testnet integration end to end:
 - [x] Operator warning before stop/kill with tracked positions
 - [x] Run-loop retry after transient cycle errors
 - [x] Signed-request server-time synchronization
-- [x] Testnet error classification and bounded read-only retry
-- [x] Read-only Testnet acceptance command (`doctor`)
-- [x] Single-writer state-directory lock
+- [P] Testnet error classification and bounded read-only retry
+- [P] Read-only Testnet acceptance command (`doctor`)
+- [P] Single-writer state-directory lock
 - [x] Security and secret-handling audit
 - [x] Automated test suite
 - [x] Existing Python–Rust parity golden-test regression
@@ -46,6 +46,8 @@ This checklist tracks the Testnet integration end to end:
 - [P] Implementation, safety fixes, and documentation are committed to
   `origin/main`.
 - [P] GitHub Actions (`fmt`, `clippy`, `test`) passed for the pushed changes.
+- Verified remote commit `f3259594a8b50995b3f4e968088493fc12f7361e`; CI run
+  `46517088317` completed successfully.
 
 ## External verification still required
 
