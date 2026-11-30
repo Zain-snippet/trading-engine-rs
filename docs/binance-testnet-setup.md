@@ -48,7 +48,11 @@ cargo run --locked -p trading-engine-cli -- run --environment testnet config.tom
 The engine fetches current Testnet ticker prices, completed candles, account
 balances, and symbol filters. It reconciles persisted orders and positions
 before entering its polling loop and reconciles pending exchange orders again
-at the end of each polling cycle. Persisted state goes under `state_dir`; the
+at the end of each polling cycle. Ambiguous submissions or fill/accounting
+discrepancies halt new entries across symbols until reconciliation and explicit
+`resume`; protective exits for tracked positions remain enabled. A failed cycle
+(for example a transient network error) is logged and retried after `poll_s`
+rather than terminating the process. Persisted state goes under `state_dir`; the
 CSV journal goes under `log_dir`. Do not run more than one engine against the
 same paths.
 
@@ -63,9 +67,12 @@ cargo run --locked -p trading-engine-cli -- status config.toml
 ```
 
 `pause` and `kill` prevent new entries; existing signal exits and stop-losses
-remain active. `stop` prevents new entries and asks the loop to continue until
-tracked positions are closed, then return. It does not force liquidation, and
-it can continue waiting if no protective exit occurs. `resume` removes the
+remain active. Protective stops are evaluated by the running process and sent
+as market orders; they are not resting exchange-side stop orders. Process or
+network downtime can delay their execution. `stop` prevents new entries and
+asks the loop to continue until tracked positions are closed, then return. It
+does not force liquidation, and it can continue waiting if no protective exit
+occurs. `resume` removes the
 pause, kill and stop markers and clears the persisted halt, but refuses while
 reconciliation findings remain. After correcting the Testnet account/order
 mismatch, run the one-shot `reconcile` command, inspect `status`, then run
@@ -83,10 +90,18 @@ findings appear in `status` and in the journal where applicable.
 
 - The CLI requires `--environment testnet` for all commands that access the
   exchange. The REST base URL is compiled as the Spot Testnet URL.
+- Authenticated commands synchronize a server-time offset before signing, which
+  avoids `-1021` timestamp rejections after sleeps or host clock corrections.
+  A failed synchronization is a warning, not a fatal error.
 - Strategies and long-only spot risk calculations reuse existing workspace
   crates; this integration does not enable shorting, margin, leverage, or
   futures.
 - Exact symbol quantity filters are checked before order submission.
+- Protective sell quantities are floored to the market quantity step. If the
+  remaining tracked amount is below the exchange step or minimum notional, the
+  CLI reports a blocked protective exit and retains the position; it does not
+  invent a liquidation or dust-conversion policy. A graceful `stop` will keep
+  waiting while such tracked dust remains.
 - Ambiguous order submissions are reconciled by deterministic client ID and
   are not automatically resubmitted.
 - State-file updates are atomic and fill accounting plus fill IDs are saved in

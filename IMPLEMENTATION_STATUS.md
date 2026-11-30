@@ -1,0 +1,68 @@
+# Binance Spot Testnet integration status
+
+This checklist tracks the Testnet integration end to end:
+
+- `[ ]` Not started.
+- `[~]` In progress.
+- `[x]` Implemented and locally verified.
+- `[P]` Committed and pushed; remote commit verified.
+- `[!]` Blocked by a genuine external dependency or unresolved issue.
+
+## Implementation and local verification
+
+- [x] Architecture integration
+- [x] Public REST market data
+- [x] Completed-candle handling
+- [x] Testnet authentication and request signing
+- [x] Account and balance retrieval
+- [x] Exchange information and symbol filters
+- [x] Quantity and price validation
+- [x] Order submission
+- [x] Order-status tracking
+- [x] Partial-fill reconciliation
+- [x] Ambiguous timeout recovery
+- [x] Duplicate-order prevention
+- [x] Persistent state
+- [x] Restart recovery
+- [x] Exchange/local-state reconciliation
+- [x] Pause and kill controls
+- [x] Daily risk limits
+- [x] CLI operations
+- [x] CLI positional/option parsing and UTF-8 BOM tolerance
+- [x] Operator warning before stop/kill with tracked positions
+- [x] Run-loop retry after transient cycle errors
+- [x] Signed-request server-time synchronization
+- [x] Security and secret-handling audit
+- [x] Automated test suite
+- [x] Existing Python–Rust parity golden-test regression
+- [x] Documentation
+- [~] Final GitHub Actions verification for the latest follow-up changes
+
+## External verification still required
+
+- [!] Credentialed Spot Testnet connectivity and account check: Testnet API
+  credentials are absent from the current environment.
+- [!] Actual Testnet order lifecycle check: not run because credentials are
+  absent. No Testnet orders have been submitted.
+- [!] Standalone Python–Rust parity harness: this checkout lacks the original
+  Python reference repository and NumPy. Checked-in Rust golden parity tests
+  are available and pass; the previously documented 76-configuration harness
+  results were not rerun during this integration.
+
+## Current safety notes
+
+- REST endpoints are fixed to Binance Spot Testnet; commands that access the
+  exchange require the explicit `--environment testnet` option.
+- Ambiguous submissions and unresolved exchange discrepancies block new
+  entries. Existing protective exits remain enabled while the process runs.
+- A failed polling cycle is logged and retried after `poll_s`; the process does
+  not exit on a transient network error.
+- `stop` and `kill` print a warning when tracked positions remain open, because
+  protective exits only run while the process is alive.
+- Protective exits are process-polled market orders, not exchange-side stop
+  orders. Process or network downtime can delay exit handling.
+- If a position is below market quantity or notional filters, it remains
+  tracked and the CLI reports the blocked exit. No automatic liquidation or
+  dust conversion is applied.
+- JSON state replacement is atomic; CSV journal append is a separate write and
+  may lag after a crash.
