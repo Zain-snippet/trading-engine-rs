@@ -68,6 +68,9 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   the parity evidence.
 - Credentials are held in ordinary process memory; memory zeroization is not
   implemented.
+- Deleting the CSV journal while the state file survives is not detected by the
+  outbox, which only covers rows not yet acknowledged. Back up state and journal
+  together; a missing journal does not change trading decisions.
 
 ## Independently verified in this cycle
 
@@ -102,10 +105,13 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   deterministic trade counts; results are in `docs/performance.md`.
 - The state lock rejects equivalent path spellings of the same directory and
   allows independent state directories, which documents its exact scope.
+- Process-level CLI tests verify help/unknown-command exit codes, the mandatory
+  `--environment testnet` selection, and that invalid configuration errors name
+  the offending path.
 
 ## Test count after this cycle
 
-- 178 tests pass with `cargo test --locked --all-targets`.
+- 182 tests pass with `cargo test --locked --all-targets`.
 - `cargo fmt --all -- --check` and
   `cargo clippy --locked --all-targets --all-features -- -D warnings` pass.
 
