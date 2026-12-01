@@ -9,7 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use trading_engine_risk::DailyRiskState;
 
-use crate::PersistenceError;
+use crate::{JournalEntry, PersistenceError};
 
 /// A completed trade entry persisted in the `closed` list, matching Python's
 /// `_close_from_fill` journal append.
@@ -170,6 +170,16 @@ impl SimBrokerState {
     }
 }
 
+/// A journal row that has been committed with the state but may not yet be in
+/// the CSV journal. Draining it is idempotent: the exact row is checked before
+/// appending, so a crash between the append and the acknowledgement cannot
+/// duplicate it on the next start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JournalOutboxEntry {
+    pub id: u64,
+    pub entry: JournalEntry,
+}
+
 /// Full bot state matching Python `State` defaults in `paperbot/state.py`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BotState {
@@ -187,6 +197,13 @@ pub struct BotState {
     pub exchange: Option<ExchangeState>,
     #[serde(default)]
     pub closed: Vec<ClosedTradeRecord>,
+    /// Journal rows committed atomically with this state but not yet confirmed
+    /// in the CSV journal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub journal_outbox: Vec<JournalOutboxEntry>,
+    /// Monotonic outbox identifier; retained so acknowledgements are stable.
+    #[serde(default)]
+    pub journal_sequence: u64,
 }
 
 /// Single-writer JSON state store. Saves stage and flush a unique sibling file,
@@ -234,6 +251,45 @@ impl StateStore {
     {
         mutate(&mut self.state);
         self.save()
+    }
+
+    /// Atomically commits journal rows to the state outbox. The caller then
+    /// appends them to the CSV and acknowledges them, so a crash at any point
+    /// either loses nothing or replays an idempotent row.
+    pub fn enqueue_journal(
+        &mut self,
+        entries: Vec<JournalEntry>,
+    ) -> Result<Vec<u64>, PersistenceError> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ids = Vec::with_capacity(entries.len());
+        for entry in entries {
+            self.state.journal_sequence = self.state.journal_sequence.saturating_add(1);
+            let id = self.state.journal_sequence;
+            self.state
+                .journal_outbox
+                .push(JournalOutboxEntry { id, entry });
+            ids.push(id);
+        }
+        self.save()?;
+        Ok(ids)
+    }
+
+    /// Removes confirmed rows from the outbox and saves the state.
+    pub fn ack_journal(&mut self, ids: &[u64]) -> Result<(), PersistenceError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.state
+            .journal_outbox
+            .retain(|item| !ids.contains(&item.id));
+        self.save()
+    }
+
+    #[must_use]
+    pub fn pending_journal(&self) -> &[JournalOutboxEntry] {
+        &self.state.journal_outbox
     }
 
     /// Durably records an exchange intent before a caller sends the POST.
@@ -528,5 +584,40 @@ mod tests {
         std::fs::write(&path, bytes).unwrap();
         let store = StateStore::open(&path).unwrap();
         assert!(store.state.halted);
+    }
+
+    #[test]
+    fn journal_outbox_survives_restart_and_acknowledges_idempotently() {
+        let dir = test_dir("state-outbox");
+        std::fs::create_dir_all(&dir).unwrap();
+        let state_path = dir.join("state.json");
+        let journal_path = dir.join("journal.csv");
+        let mut store = StateStore::open(&state_path).unwrap();
+        let entry = crate::JournalEntry::now("fill")
+            .with_symbol("ETH/USDT")
+            .with_client_id("teETHUSDTB123");
+        let ids = store.enqueue_journal(vec![entry.clone()]).unwrap();
+        assert_eq!(ids.len(), 1);
+        drop(store);
+
+        let mut reopened = StateStore::open(&state_path).unwrap();
+        assert_eq!(reopened.pending_journal().len(), 1);
+        assert_eq!(reopened.state.journal_sequence, 1);
+
+        let journal = crate::Journal::open(&journal_path).unwrap();
+        assert!(!journal.contains(&entry).unwrap());
+        journal.write(&entry).unwrap();
+        assert!(journal.contains(&entry).unwrap());
+
+        // Simulate a crash before acknowledgement: restart, detect the row,
+        // then acknowledge without appending it twice.
+        let rows_before = journal.read_all().unwrap().len();
+        reopened.ack_journal(&ids).unwrap();
+        assert!(reopened.pending_journal().is_empty());
+        assert_eq!(journal.read_all().unwrap().len(), rows_before);
+
+        let reopened_again = StateStore::open(&state_path).unwrap();
+        assert!(reopened_again.pending_journal().is_empty());
+        assert_eq!(reopened_again.state.journal_sequence, 1);
     }
 }

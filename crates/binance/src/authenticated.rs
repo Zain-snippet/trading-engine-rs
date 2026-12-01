@@ -184,8 +184,17 @@ impl BinanceTestnetClient {
         credentials: TestnetCredentials,
         base_url: String,
     ) -> Result<Self, TestnetError> {
+        if !is_permitted_testnet_base(&base_url) {
+            return Err(TestnetError::InvalidInput(
+                "only the fixed Binance Spot Testnet endpoint is permitted",
+            ));
+        }
         let client = Client::builder()
             .timeout(std::time::Duration::from_secs(10))
+            // Authenticated requests carry the API key header. Following a
+            // redirect could disclose it to an untrusted host, so any 3xx is
+            // surfaced as an error instead.
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("trading-engine-rs/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|error| TestnetError::Transport(error.to_string()))?;
@@ -245,11 +254,11 @@ impl BinanceTestnetClient {
         }
         let response = request
             .send()
-            .map_err(|error| TestnetError::Transport(error.to_string()))?;
+            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
         let status = response.status();
         let body = response
             .text()
-            .map_err(|error| TestnetError::Transport(error.to_string()))?;
+            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
         if !status.is_success() {
             return Err(http_error(status, &body));
         }
@@ -488,6 +497,13 @@ fn valid_positive_decimal(value: &str) -> bool {
         }
     }
     digit_seen && nonzero_seen
+}
+
+/// The production client is hard-wired to the Spot Testnet base. Unit tests
+/// may inject a loopback HTTP server; no other host is accepted, so a mistyped
+/// or production URL cannot silently receive signed requests.
+fn is_permitted_testnet_base(base_url: &str) -> bool {
+    base_url == TESTNET_REST_BASE || (cfg!(test) && base_url.starts_with("http://127.0.0.1:"))
 }
 
 fn http_error(status: reqwest::StatusCode, body: &str) -> TestnetError {
@@ -1093,5 +1109,66 @@ mod tests {
             .contains("x-mbx-apikey: public-test-key\r\n"));
         assert!(!request.contains("not-a-real-secret"));
         assert!(TestnetCredentials::new(" \n".to_owned(), "secret".to_owned()).is_err());
+    }
+
+    #[test]
+    fn production_and_untrusted_bases_are_rejected() {
+        let credentials = || {
+            TestnetCredentials::new("public-test-key".to_owned(), "not-a-real-secret".to_owned())
+                .unwrap()
+        };
+        assert!(BinanceTestnetClient::with_base_url(
+            credentials(),
+            "https://api.binance.com".to_owned()
+        )
+        .is_err());
+        assert!(BinanceTestnetClient::with_base_url(
+            credentials(),
+            "https://testnet.binance.vision.evil.example/api".to_owned()
+        )
+        .is_err());
+        assert!(BinanceTestnetClient::with_base_url(
+            credentials(),
+            "http://127.0.0.1:12345".to_owned()
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn authenticated_client_does_not_follow_redirects() {
+        let evil = TcpListener::bind("127.0.0.1:0").unwrap();
+        evil.set_nonblocking(true).unwrap();
+        let evil_addr = evil.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut data = [0; 4096];
+            let _ = stream.read(&mut data).unwrap();
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{evil_addr}/v3/account\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        });
+        let credentials =
+            TestnetCredentials::new("public-test-key".to_owned(), "not-a-real-secret".to_owned())
+                .unwrap();
+        let client =
+            BinanceTestnetClient::with_base_url(credentials, format!("http://{addr}")).unwrap();
+        let error = client.account().unwrap_err();
+        assert!(matches!(error, TestnetError::Http { status: 302, .. }));
+        server.join().unwrap();
+
+        // The redirect target must never receive a connection carrying the key.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < deadline {
+            match evil.accept() {
+                Ok(_) => panic!("authenticated client followed a redirect"),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(_) => break,
+            }
+        }
     }
 }

@@ -29,6 +29,12 @@ impl std::fmt::Display for MarketDataError {
 
 impl std::error::Error for MarketDataError {}
 
+/// The public client is hard-wired to the Spot Testnet base. Unit tests may
+/// inject a loopback HTTP server; no other host is accepted.
+fn is_permitted_testnet_base(base_url: &str) -> bool {
+    base_url == TESTNET_REST_BASE || (cfg!(test) && base_url.starts_with("http://127.0.0.1:"))
+}
+
 impl From<trading_engine_core::DomainError> for MarketDataError {
     fn from(error: trading_engine_core::DomainError) -> Self {
         Self::Domain(error)
@@ -69,8 +75,16 @@ impl BinancePublicClient {
     }
 
     fn with_base_url(base_url: String) -> Result<Self, MarketDataError> {
+        if !is_permitted_testnet_base(&base_url) {
+            return Err(MarketDataError::Malformed(
+                "only the fixed Binance Spot Testnet endpoint is permitted".to_owned(),
+            ));
+        }
         let client = Client::builder()
             .timeout(REQUEST_TIMEOUT)
+            // Responses must come from the configured Testnet endpoint; do not
+            // silently follow a redirect to another host.
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("trading-engine-rs/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| MarketDataError::Transport(e.to_string()))?;
@@ -396,5 +410,51 @@ mod tests {
             ),
             Err(MarketDataError::Malformed(_))
         ));
+    }
+
+    #[test]
+    fn production_and_untrusted_bases_are_rejected() {
+        assert!(BinancePublicClient::with_base_url("https://api.binance.com".to_owned()).is_err());
+        assert!(BinancePublicClient::with_base_url(
+            "https://testnet.binance.vision.evil.example/api".to_owned()
+        )
+        .is_err());
+        assert!(BinancePublicClient::with_base_url("http://127.0.0.1:1".to_owned()).is_ok());
+    }
+
+    #[test]
+    fn public_client_does_not_follow_redirects() {
+        let evil = TcpListener::bind("127.0.0.1:0").unwrap();
+        evil.set_nonblocking(true).unwrap();
+        let evil_addr = evil.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 2048];
+            let _ = stream.read(&mut request).unwrap();
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{evil_addr}/api/v3/ticker/price\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        });
+        let client = BinancePublicClient::with_base_url(format!("http://{address}")).unwrap();
+        let symbol = SymbolId::parse("ETH/USDT").unwrap();
+        assert!(matches!(
+            client.ticker_price(&symbol),
+            Err(MarketDataError::Http { status: 302, .. })
+        ));
+        server.join().unwrap();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < deadline {
+            match evil.accept() {
+                Ok(_) => panic!("public client followed a redirect"),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(_) => break,
+            }
+        }
     }
 }

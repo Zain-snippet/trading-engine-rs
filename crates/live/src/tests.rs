@@ -9,7 +9,7 @@ use trading_engine_binance::{BinanceTrade, Decimal, ExchangeSymbol, OrderStatus,
 use trading_engine_config::BotConfig;
 use trading_engine_core::{Candle, Money, Side, SymbolId, Timestamp};
 use trading_engine_persistence::{
-    Journal, PersistedExchangeOrder, PersistedOrderStatus, StateStore,
+    Journal, JournalEntry, PersistedExchangeOrder, PersistedOrderStatus, StateStore,
 };
 use trading_engine_strategies::{Strategy, StrategyBar, StrategyError};
 
@@ -242,10 +242,8 @@ fn temp_dir(label: &str) -> std::path::PathBuf {
     ))
 }
 
-fn engine(enter: bool) -> (TestnetEngine<FakeBroker>, std::path::PathBuf) {
-    let dir = temp_dir("live-engine");
-    fs::create_dir_all(&dir).unwrap();
-    let config = BotConfig {
+fn test_config() -> BotConfig {
+    BotConfig {
         symbols: vec![trading_engine_config::SymbolConfig::new(
             symbol(),
             2,
@@ -255,7 +253,13 @@ fn engine(enter: bool) -> (TestnetEngine<FakeBroker>, std::path::PathBuf) {
         history: 14,
         capital_cap: Some(10_000.0),
         ..BotConfig::default()
-    };
+    }
+}
+
+fn engine(enter: bool) -> (TestnetEngine<FakeBroker>, std::path::PathBuf) {
+    let dir = temp_dir("live-engine");
+    fs::create_dir_all(&dir).unwrap();
+    let config = test_config();
     let strategies = HashMap::from([(
         symbol(),
         Box::new(FixedStrategy { enter, exit: false }) as Box<dyn Strategy>,
@@ -874,4 +878,83 @@ fn restart_closes_prepared_intent_without_posting_and_prevents_signal_replay() {
     let order = &restarted.state().exchange.as_ref().unwrap().orders["prepared-but-not-submitted"];
     assert_eq!(order.status, PersistedOrderStatus::Rejected);
     assert!(order.discrepancy.is_none());
+}
+
+#[test]
+fn restart_drains_journal_outbox_idempotently() {
+    let (engine, dir) = engine(true);
+    let mut store = engine.store;
+    let entry_a = JournalEntry::now("fill")
+        .with_symbol("ETH/USDT")
+        .with_client_id("teETHUSDTB123")
+        .with_qty(0.5)
+        .with_price(2_000.0);
+    let entry_b = JournalEntry::now("fill")
+        .with_symbol("ETH/USDT")
+        .with_client_id("teETHUSDTB123")
+        .with_qty(0.25)
+        .with_price(1_990.0);
+    let ids = store
+        .enqueue_journal(vec![entry_a.clone(), entry_b.clone()])
+        .unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(store.pending_journal().len(), 2);
+    drop(store);
+
+    let journal_path = dir.join("journal.csv");
+    let journal = Journal::open(&journal_path).unwrap();
+    assert!(!journal.contains(&entry_a).unwrap());
+    assert!(!journal.contains(&entry_b).unwrap());
+
+    let store = StateStore::open(dir.join("state.json")).unwrap();
+    assert_eq!(store.pending_journal().len(), 2);
+    let journal = Journal::open(&journal_path).unwrap();
+    let strategies = HashMap::from([(
+        symbol(),
+        Box::new(FixedStrategy {
+            enter: true,
+            exit: false,
+        }) as Box<dyn Strategy>,
+    )]);
+    let restarted = TestnetEngine::open(
+        RuntimeEnvironment::SpotTestnet,
+        test_config(),
+        strategies,
+        rules(),
+        FakeBroker::default(),
+        store,
+        journal,
+    )
+    .unwrap();
+    assert!(restarted.store.pending_journal().is_empty());
+
+    let journal = Journal::open(&journal_path).unwrap();
+    let rows = journal.read_all().unwrap();
+    assert_eq!(rows.iter().filter(|row| row == &&entry_a).count(), 1);
+    assert_eq!(rows.iter().filter(|row| row == &&entry_b).count(), 1);
+
+    // Reopening again must not append duplicates.
+    let store = StateStore::open(dir.join("state.json")).unwrap();
+    let journal = Journal::open(&journal_path).unwrap();
+    let strategies = HashMap::from([(
+        symbol(),
+        Box::new(FixedStrategy {
+            enter: true,
+            exit: false,
+        }) as Box<dyn Strategy>,
+    )]);
+    let _restarted = TestnetEngine::open(
+        RuntimeEnvironment::SpotTestnet,
+        test_config(),
+        strategies,
+        rules(),
+        FakeBroker::default(),
+        store,
+        journal,
+    )
+    .unwrap();
+    let journal = Journal::open(&journal_path).unwrap();
+    let rows = journal.read_all().unwrap();
+    assert_eq!(rows.iter().filter(|row| row == &&entry_a).count(), 1);
+    assert_eq!(rows.iter().filter(|row| row == &&entry_b).count(), 1);
 }

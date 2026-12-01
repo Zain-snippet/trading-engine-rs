@@ -36,6 +36,9 @@ This checklist tracks the Testnet integration end to end:
 - [P] Testnet error classification and bounded read-only retry
 - [P] Read-only Testnet acceptance command (`doctor`)
 - [P] Single-writer state-directory lock
+- [x] Endpoint allowlist and redirect refusal for both HTTP clients
+- [x] Durable journal outbox with idempotent restart replay
+- [x] Baseline acceptance audit (`docs/acceptance-audit.md`)
 - [x] Security and secret-handling audit
 - [x] Automated test suite
 - [x] Existing Python–Rust parity golden-test regression
@@ -81,8 +84,13 @@ This checklist tracks the Testnet integration end to end:
 - If a position is below market quantity or notional filters, it remains
   tracked and the CLI reports the blocked exit. No automatic liquidation or
   dust conversion is applied.
-- JSON state replacement is atomic; CSV journal append is a separate write and
-  may lag after a crash.
+- JSON state replacement is atomic. Journal rows are committed through a
+  durable state outbox and replayed idempotently after a crash, avoiding a
+  permanent gap or duplicate row between the two files. A corrupt journal still
+  fails closed at startup.
+- Both HTTP clients accept only the fixed Spot Testnet base (plus loopback in
+  unit tests) and refuse redirects, so authenticated headers cannot be
+  forwarded to another host.
 - `run`, `reconcile`, and `resume` hold an exclusive advisory lock on
   `state_dir/testnet.lock`. A second writer fails with a clear error instead of
   racing on the state file. The lock is released when the process exits.

@@ -125,8 +125,13 @@ findings appear in `status` and in the journal where applicable.
 - Ambiguous order submissions are reconciled by deterministic client ID and
   are not automatically resubmitted.
 - State-file updates are atomic and fill accounting plus fill IDs are saved in
-  one state update. The CSV journal is a separate append-only file and can lag
-  state if the process stops between writes.
+  one state update. Journal rows are committed through a durable state outbox
+  and replayed idempotently on restart, so a crash between the state save and
+  the CSV append does not permanently lose or duplicate the row. A corrupt or
+  unreadable journal still fails closed at startup rather than guessing.
+- Both HTTP clients reject non-Testnet base URLs and refuse redirects. An
+  authenticated request cannot be forwarded to another host with its API-key
+  header.
 - Fees paid in a third asset are recorded but are not converted into quote
   accounting. The integration has mocked tests but has not been certified by a
   credentialed Testnet order run.

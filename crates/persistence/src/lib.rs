@@ -12,7 +12,7 @@ pub use journal::{Journal, JournalEntry, JOURNAL_FIELDS};
 pub use lock::StateLock;
 pub use redaction::{redact_secrets, LogRedactor};
 pub use state::{
-    BotState, ClosedTradeRecord, ExchangeState, PendingOrder, PendingOrderKind,
+    BotState, ClosedTradeRecord, ExchangeState, JournalOutboxEntry, PendingOrder, PendingOrderKind,
     PersistedExchangeFill, PersistedExchangeOrder, PersistedFill, PersistedOrderStatus,
     PersistedPosition, ReconciliationDiscrepancy, SimBrokerState, StateStore,
 };

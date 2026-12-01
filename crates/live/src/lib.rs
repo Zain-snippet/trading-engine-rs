@@ -256,14 +256,61 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         config
             .validate()
             .map_err(|e| LiveError::Config(e.to_string()))?;
-        Ok(Self {
+        let mut engine = Self {
             config,
             strategies,
             validator,
             broker,
             store,
             journal,
-        })
+        };
+        engine.drain_journal_outbox()?;
+        Ok(engine)
+    }
+
+    /// Appends any journal rows committed to the state outbox by a previous
+    /// process. Exact-row checks make this safe to repeat after a crash.
+    fn drain_journal_outbox(&mut self) -> Result<(), LiveError> {
+        let pending = self.store.pending_journal().to_vec();
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let mut acknowledged = Vec::with_capacity(pending.len());
+        for item in pending {
+            if !self.journal.contains(&item.entry)? {
+                self.journal.write(&item.entry)?;
+            }
+            acknowledged.push(item.id);
+        }
+        self.store.ack_journal(&acknowledged)?;
+        Ok(())
+    }
+
+    /// Persists journal rows through the state outbox before appending them,
+    /// so a crash cannot leave the journal permanently behind the state.
+    fn persist_journal_batch(&mut self, entries: Vec<JournalEntry>) -> Result<(), LiveError> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let ids = self.store.enqueue_journal(entries)?;
+        let pending: Vec<_> = self
+            .store
+            .pending_journal()
+            .iter()
+            .filter(|item| ids.contains(&item.id))
+            .cloned()
+            .collect();
+        for item in &pending {
+            if !self.journal.contains(&item.entry)? {
+                self.journal.write(&item.entry)?;
+            }
+        }
+        self.store.ack_journal(&ids)?;
+        Ok(())
+    }
+
+    fn persist_journal(&mut self, entry: JournalEntry) -> Result<(), LiveError> {
+        self.persist_journal_batch(vec![entry])
     }
 
     pub fn state(&self) -> &BotState {
@@ -316,7 +363,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                         .insert(order.symbol.clone(), candle.clone());
                 }
                 self.store.save()?;
-                self.journal.write(&JournalEntry {
+                self.persist_journal(JournalEntry {
                     ts_utc: chrono::Utc::now().to_rfc3339(),
                     event: "reconcile".to_owned(),
                     symbol: order.symbol.clone(),
@@ -439,7 +486,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                             reason: reason.to_owned(),
                             observed_at_ms: chrono::Utc::now().timestamp_millis(),
                         });
-                    self.journal.write(&JournalEntry {
+                    self.persist_journal(JournalEntry {
                         ts_utc: chrono::Utc::now().to_rfc3339(),
                         event: "reconcile".to_owned(),
                         symbol: symbol.clone(),
@@ -962,9 +1009,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             }
         }
         self.store.save()?;
-        for entry in journal_entries {
-            self.journal.write(&entry)?;
-        }
+        self.persist_journal_batch(journal_entries)?;
         Ok(LiveStepResult::OrderSubmitted {
             client_order_id: client_id,
             status: response.status,

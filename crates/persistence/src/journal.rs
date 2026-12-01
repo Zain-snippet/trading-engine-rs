@@ -158,7 +158,7 @@ impl Journal {
         Ok(Self { path })
     }
 
-    /// Appends one entry to the CSV journal.
+    /// Appends one entry to the CSV journal and flushes it to durable storage.
     pub fn write(&self, entry: &JournalEntry) -> Result<(), PersistenceError> {
         let file = fs::OpenOptions::new()
             .append(true)
@@ -174,7 +174,18 @@ impl Journal {
             .collect();
         writer.write_record(&row)?;
         writer.flush()?;
+        let file = writer
+            .into_inner()
+            .map_err(|error| PersistenceError::Io(error.into_error()))?;
+        file.sync_all()?;
         Ok(())
+    }
+
+    /// Returns whether an identical row is already present. Used by the
+    /// state/journal outbox so a crash between the journal write and the state
+    /// acknowledgement does not duplicate an event on restart.
+    pub fn contains(&self, entry: &JournalEntry) -> Result<bool, PersistenceError> {
+        Ok(self.read_all()?.iter().any(|existing| existing == entry))
     }
 
     /// Returns all rows as `JournalEntry` values (skips the header).
