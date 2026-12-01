@@ -608,11 +608,13 @@ mod tests {
 
     #[test]
     fn risk_dates_keep_the_iso_string_representation() {
-        let mut state = BotState::default();
-        state.risk = serde_json::from_str(
-            r#"{"day":"2024-01-01","day_start_equity":1000.0,"paused_day":null}"#,
-        )
-        .unwrap();
+        let state = BotState {
+            risk: serde_json::from_str(
+                r#"{"day":"2024-01-01","day_start_equity":1000.0,"paused_day":null}"#,
+            )
+            .unwrap(),
+            ..BotState::default()
+        };
         let json = serde_json::to_string(&state).unwrap();
         assert!(json.contains("\"2024-01-01\""));
         let reloaded: BotState = serde_json::from_str(&json).unwrap();
