@@ -103,6 +103,18 @@ pub struct ReconciliationDiscrepancy {
     pub observed_at_ms: i64,
 }
 
+impl ExchangeState {
+    /// Records the latest observation for a symbol/reason pair. An older
+    /// observation of the same kind is replaced so `status` never shows a stale
+    /// quantity alongside the current one.
+    pub fn record_discrepancy(&mut self, discrepancy: ReconciliationDiscrepancy) {
+        self.discrepancies.retain(|existing| {
+            !(existing.symbol == discrepancy.symbol && existing.reason == discrepancy.reason)
+        });
+        self.discrepancies.push(discrepancy);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PersistedOrderStatus {
@@ -592,6 +604,31 @@ mod tests {
         std::fs::write(&path, bytes).unwrap();
         let store = StateStore::open(&path).unwrap();
         assert!(store.state.halted);
+    }
+
+    #[test]
+    fn record_discrepancy_replaces_older_observations_of_the_same_kind() {
+        let mut state = ExchangeState::default();
+        let item = |qty: &str| ReconciliationDiscrepancy {
+            symbol: "ETH/USDT".to_owned(),
+            local_quantity: "0".to_owned(),
+            exchange_quantity: qty.to_owned(),
+            reason: "unexplained balance".to_owned(),
+            observed_at_ms: 1,
+        };
+        state.record_discrepancy(item("0.5"));
+        state.record_discrepancy(item("0.6"));
+        state.record_discrepancy(ReconciliationDiscrepancy {
+            symbol: "BTC/USDT".to_owned(),
+            ..item("1.0")
+        });
+        assert_eq!(state.discrepancies.len(), 2);
+        let eth = state
+            .discrepancies
+            .iter()
+            .find(|entry| entry.symbol == "ETH/USDT")
+            .unwrap();
+        assert_eq!(eth.exchange_quantity, "0.6");
     }
 
     #[test]

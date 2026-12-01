@@ -13,8 +13,8 @@ PowerShell session:
 
 ```powershell
 Copy-Item config.example.toml config.toml
-$env:BINANCE_TESTNET_API_KEY = "your_spot_testnet_key"
-$env:BINANCE_TESTNET_API_SECRET = "your_spot_testnet_secret"
+$env:BINANCE_TESTNET_API_KEY = "<spot-testnet-key>"
+$env:BINANCE_TESTNET_API_SECRET = "<spot-testnet-secret>"
 cargo run --locked -p trading-engine-cli -- validate-config config.toml
 ```
 

@@ -933,6 +933,15 @@ fn untracked_base_balance_halts_entries_and_is_reported() {
         1
     );
 
+    // A changed balance replaces the previous observation instead of stacking
+    // a second, stale finding.
+    let changed = HashMap::from([("ETH".to_owned(), Decimal::parse("0.6").unwrap())]);
+    let findings = engine.reconcile_startup(&changed).unwrap();
+    assert_eq!(findings.len(), 1);
+    let discrepancies = &engine.state().exchange.as_ref().unwrap().discrepancies;
+    assert_eq!(discrepancies.len(), 1);
+    assert_eq!(discrepancies[0].exchange_quantity, "0.6");
+
     // Once a matching local position exists, the earlier warning is resolved.
     engine.store.state.positions.insert(
         "ETH/USDT".to_owned(),

@@ -480,8 +480,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                         .state
                         .exchange
                         .get_or_insert_with(Default::default)
-                        .discrepancies
-                        .push(ReconciliationDiscrepancy {
+                        .record_discrepancy(ReconciliationDiscrepancy {
                             symbol: symbol.clone(),
                             local_quantity: position.qty.to_string(),
                             exchange_quantity: exchange_qty.to_string(),
@@ -558,8 +557,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                         .state
                         .exchange
                         .get_or_insert_with(Default::default)
-                        .discrepancies
-                        .push(ReconciliationDiscrepancy {
+                        .record_discrepancy(ReconciliationDiscrepancy {
                             symbol: symbol.to_string(),
                             local_quantity: "0".to_owned(),
                             exchange_quantity: exchange_qty.to_string(),

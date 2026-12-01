@@ -92,13 +92,16 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   whether each configured quote asset is present, without printing amounts.
 - Startup reconciliation flags a configured symbol whose exchange base balance
   is non-zero without a tracked local position, records it once, and halts new
-  entries. Dust at or below `1e-8` is treated as settled.
+  entries. Dust at or below `1e-8` is treated as settled. A changed observation
+  replaces the previous one for the same symbol and reason instead of stacking
+  stale quantities, while an unchanged repeat records nothing.
 - A corrupt or truncated journal fails closed when the engine opens, even when
   the state outbox is empty; a regression test appends a malformed row and
   asserts that startup is refused.
-- The full locked dependency graph (180 packages) was queried against OSV; one
-  informational unmaintained advisory (`chrono`, RUSTSEC-2026-0543) was found
-  and documented with a migration plan.
+- The full locked dependency graph (180 packages) was checked with
+  `cargo audit` 0.23.0 against 1,594 RustSec advisories and independently
+  queried against OSV; both reported only one informational unmaintained
+  advisory (`chrono`, RUSTSEC-2026-0543), documented with a migration plan.
 - The tracked-file secret scan found no credentials, private keys, `.env`,
   runtime state, or logs.
 - A release-mode backtest benchmark ran both checked-in fixtures with
@@ -111,7 +114,7 @@ claims were re-checked against the checked-out source, tests, and remote branch.
 
 ## Test count after this cycle
 
-- 182 tests pass with `cargo test --locked --all-targets`.
+- 183 tests pass with `cargo test --locked --all-targets`.
 - `cargo fmt --all -- --check` and
   `cargo clippy --locked --all-targets --all-features -- -D warnings` pass.
 
