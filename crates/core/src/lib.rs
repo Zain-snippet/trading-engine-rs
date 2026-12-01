@@ -23,4 +23,7 @@ pub use position::Position;
 pub use signal::Signal;
 pub use symbol::SymbolId;
 pub use timeframe::TimeFrame;
-pub use timestamp::Timestamp;
+pub use timestamp::{
+    now_millis, now_rfc3339, now_rfc3339_seconds, rfc3339_seconds_from_millis,
+    utc_date_from_millis, utc_today, Timestamp,
+};

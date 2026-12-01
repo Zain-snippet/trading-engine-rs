@@ -6,7 +6,6 @@ description = "Crash-safe JSON state persistence, CSV trade journal, and secret 
 publish = false
 
 [dependencies]
-chrono.workspace = true
 csv.workspace = true
 fs2 = "0.4"
 serde.workspace = true

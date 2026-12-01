@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf};
 
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use trading_engine_core::now_rfc3339_seconds;
 
 use crate::PersistenceError;
 
@@ -48,7 +48,7 @@ impl JournalEntry {
     /// Creates a minimal entry with a UTC timestamp and event name.
     #[must_use]
     pub fn now(event: impl Into<String>) -> Self {
-        let ts = Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let ts = now_rfc3339_seconds();
         Self {
             ts_utc: ts,
             event: event.into(),

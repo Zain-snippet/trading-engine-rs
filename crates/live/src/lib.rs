@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use time::Date;
 use trading_engine_binance::{
     deterministic_client_order_id, BinanceTestnetClient, BinanceTrade, Decimal, ExecutionError,
     OrderLifecycle, OrderStatus, OrderSubmitError, OrderValidationError, OrderValidator,
@@ -30,7 +30,7 @@ pub struct RiskContext {
     /// Marked account equity computed from account balances and ticker marks.
     pub equity: f64,
     pub free_balances: HashMap<String, Decimal>,
-    pub today_utc: NaiveDate,
+    pub today_utc: Date,
     pub pause_active: bool,
     pub kill_active: bool,
 }
@@ -366,7 +366,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                         .insert(order.symbol.clone(), candle.clone());
                 }
                 self.save_with_journal(vec![JournalEntry {
-                    ts_utc: chrono::Utc::now().to_rfc3339(),
+                    ts_utc: trading_engine_core::now_rfc3339(),
                     event: "reconcile".to_owned(),
                     symbol: order.symbol.clone(),
                     client_id: Some(order.client_order_id.clone()),
@@ -485,10 +485,10 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                             local_quantity: position.qty.to_string(),
                             exchange_quantity: exchange_qty.to_string(),
                             reason: reason.to_owned(),
-                            observed_at_ms: chrono::Utc::now().timestamp_millis(),
+                            observed_at_ms: trading_engine_core::now_millis(),
                         });
                     self.save_with_journal(vec![JournalEntry {
-                        ts_utc: chrono::Utc::now().to_rfc3339(),
+                        ts_utc: trading_engine_core::now_rfc3339(),
                         event: "reconcile".to_owned(),
                         symbol: symbol.clone(),
                         qty: Some(position.qty.to_string()),
@@ -562,10 +562,10 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                             local_quantity: "0".to_owned(),
                             exchange_quantity: exchange_qty.to_string(),
                             reason: UNTRACKED_BALANCE_REASON.to_owned(),
-                            observed_at_ms: chrono::Utc::now().timestamp_millis(),
+                            observed_at_ms: trading_engine_core::now_millis(),
                         });
                     self.save_with_journal(vec![JournalEntry {
-                        ts_utc: chrono::Utc::now().to_rfc3339(),
+                        ts_utc: trading_engine_core::now_rfc3339(),
                         event: "reconcile".to_owned(),
                         symbol: symbol.to_string(),
                         qty: Some(exchange_qty.to_string()),
@@ -866,7 +866,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             atr,
             stop_price: stop.map(|value| value.to_string()),
             reason: reason.map(str::to_owned),
-            created_at_ms: chrono::Utc::now().timestamp_millis(),
+            created_at_ms: trading_engine_core::now_millis(),
             last_reconciled_at_ms: None,
             discrepancy: None,
         };
@@ -1063,7 +1063,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             .and_then(|exchange| exchange.orders.get_mut(&client_id))
         {
             record.discrepancy = None;
-            record.last_reconciled_at_ms = Some(chrono::Utc::now().timestamp_millis());
+            record.last_reconciled_at_ms = Some(trading_engine_core::now_millis());
             for trade in &trades {
                 record.fills.insert(
                     trade.id.to_string(),
@@ -1122,7 +1122,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             .map_err(|_| LiveError::InvalidMarketData("invalid quote quantity"))?;
         let time_ms = i64::try_from(trade.time)
             .map_err(|_| LiveError::InvalidMarketData("trade timestamp out of range"))?;
-        let fill_time = chrono::DateTime::from_timestamp_millis(time_ms)
+        let fill_time = trading_engine_core::rfc3339_seconds_from_millis(time_ms)
             .ok_or(LiveError::InvalidMarketData("trade timestamp out of range"))?;
         let key = symbol.to_string();
         let base_fee = if trade.commission_asset == symbol.base() {
@@ -1185,7 +1185,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                         net_qty,
                         average,
                         stop,
-                        fill_time.to_rfc3339(),
+                        fill_time.clone(),
                         trade.time.to_string(),
                         net_qty * (average - stop),
                     )
@@ -1233,7 +1233,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             self.store.state.closed.push(ClosedTradeRecord {
                 symbol: key.clone(),
                 entry_time: position.entry_time.clone(),
-                exit_time: fill_time.to_rfc3339(),
+                exit_time: fill_time.clone(),
                 entry: position.entry,
                 exit: average_exit,
                 qty,
@@ -1250,7 +1250,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             }
         }
         let journal = JournalEntry {
-            ts_utc: fill_time.to_rfc3339(),
+            ts_utc: fill_time,
             event: "fill".to_owned(),
             symbol: key,
             side: Some(

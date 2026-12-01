@@ -63,8 +63,11 @@ unit tests, and refuse redirects. Credentials come only from
 
 ## Outstanding limitations found at baseline
 
-1. `chrono 0.4.45` is flagged unmaintained (RUSTSEC-2026-0543). It is a direct
-   dependency used for UTC instants, calendar dates, parsing, and formatting.
+1. `chrono 0.4.45` was flagged unmaintained (RUSTSEC-2026-0543). It was a
+   direct dependency used for UTC instants, calendar dates, parsing, and
+   formatting. **Resolved** by migrating to `time 0.3`, preserving UTC
+   semantics, the fixture format, ISO date serialization, journal formatting,
+   and backtest daily grouping.
 2. The single-writer lock is scoped to one state directory. Two processes using
    different state directories but the same Testnet account can both run
    execution loops.
@@ -120,7 +123,7 @@ unit tests, and refuse redirects. Credentials come only from
 ## Task checklist for this pass
 
 - [ ] Baseline audit and status document (this file)
-- [ ] Replace `chrono` with a maintained dependency without behaviour changes
+- [x] Replace `chrono` with a maintained dependency without behaviour changes
 - [ ] Add account-level execution lock with tests and documentation
 - [ ] Audit and harden persistence/crash consistency with fault injection
 - [ ] Audit order lifecycle, ambiguity handling, and reconciliation; add tests

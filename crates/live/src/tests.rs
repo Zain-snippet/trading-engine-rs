@@ -4,7 +4,6 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use chrono::NaiveDate;
 use trading_engine_binance::{BinanceTrade, Decimal, ExchangeSymbol, OrderStatus, OrderValidator};
 use trading_engine_config::BotConfig;
 use trading_engine_core::{Candle, Money, Side, SymbolId, Timestamp};
@@ -239,7 +238,7 @@ fn temp_dir(label: &str) -> std::path::PathBuf {
     env::temp_dir().join(format!(
         "{label}-{}-{}-{sequence}",
         std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap()
+        trading_engine_core::now_millis()
     ))
 }
 
@@ -288,7 +287,7 @@ fn context(price: &str, usdt: &str, eth: &str, pause: bool, kill: bool) -> RiskC
             ("USDT".to_owned(), Decimal::parse(usdt).unwrap()),
             ("ETH".to_owned(), Decimal::parse(eth).unwrap()),
         ]),
-        today_utc: NaiveDate::from_ymd_opt(2024, 12, 31).unwrap(),
+        today_utc: time::macros::date!(2024 - 12 - 31),
         pause_active: pause,
         kill_active: kill,
     }

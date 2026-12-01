@@ -16,8 +16,8 @@ advisories, CI permissions, and repository secret hygiene.
   `config.toml`, `state/`, `logs/`, `*.log`, `*.pem`, and `*.key` are not
   tracked; `.env` and `config.toml` are ignored.
 - Dependency advisory check with `cargo audit` 0.23.0 against 1,594 RustSec
-  advisories, scanning the complete locked graph of 180 crates. An independent
-  OSV query of the same graph returned the same single informational advisory.
+  advisories, scanning the complete locked graph. An independent OSV query was
+  run for the earlier graph; the final graph is rechecked before release.
 - CI workflow review for permissions, credential persistence, and secret use.
 
 No credentialed request was made and no order was submitted during the audit.
@@ -61,14 +61,14 @@ The workflow still declares `permissions: contents: read` and now checks out
 with `persist-credentials: false`, so the job token is not left in the local Git
 configuration for later steps.
 
-### Accepted: `chrono` is unmaintained (RUSTSEC-2026-0543)
+### Resolved: `chrono` unmaintained advisory (RUSTSEC-2026-0543)
 
-The advisory database marks every `chrono` version as unmaintained. It is not a
-memory-safety or correctness CVE. `chrono` is used for UTC timestamps, calendar
-dates, and fixed-format state/journal timestamps; the engine does not parse
-attacker-controlled date strings. Replacing it with `time` or `jiff` touches
-public date types in `core`, `risk`, `backtest`, `persistence`, and `live`, so
-it is tracked as a planned migration rather than an unreviewed bulk change.
+Every `chrono` version is marked unmaintained. The project used it directly for
+UTC timestamps, calendar dates, parsing, and formatting. It has been replaced
+with the maintained `time` crate. UTC conversions, the fixture timestamp
+format, ISO date serialization, journal timestamps, daily risk-date boundaries,
+and backtest daily-equity grouping are preserved and covered by tests. A fresh
+`cargo audit` reports no advisories for the 173-crate locked graph.
 
 ### Accepted: credentials live in process memory
 
@@ -93,7 +93,7 @@ server-side lease.
 | Redirect/key forwarding | Refused, tested |
 | Signed POST retry | Never retried; ambiguous outcomes reconciled by client ID |
 | Credential logging | No `Debug`, explicit redaction before terminal output |
-| Locked dependency advisories | One informational unmaintained advisory (`chrono`) |
+| Locked dependency advisories | None reported by `cargo audit` for the final graph |
 | CI permissions | Read-only contents, no persisted checkout credentials |
 | Secrets or runtime state in Git | None tracked |
 | Protection while process is offline | Not provided; process-polled exits are documented |

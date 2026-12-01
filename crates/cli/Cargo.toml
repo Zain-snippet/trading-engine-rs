@@ -10,7 +10,6 @@ name = "trading-engine"
 path = "src/main.rs"
 
 [dependencies]
-chrono.workspace = true
 trading-engine-binance = { path = "../binance" }
 trading-engine-config.workspace = true
 trading-engine-core.workspace = true

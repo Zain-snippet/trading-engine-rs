@@ -98,10 +98,10 @@ claims were re-checked against the checked-out source, tests, and remote branch.
 - A corrupt or truncated journal fails closed when the engine opens, even when
   the state outbox is empty; a regression test appends a malformed row and
   asserts that startup is refused.
-- The full locked dependency graph (180 packages) was checked with
-  `cargo audit` 0.23.0 against 1,594 RustSec advisories and independently
-  queried against OSV; both reported only one informational unmaintained
-  advisory (`chrono`, RUSTSEC-2026-0543), documented with a migration plan.
+- The full locked dependency graph was checked with `cargo audit` 0.23.0
+  against 1,594 RustSec advisories. The earlier informational `chrono`
+  unmaintained advisory was removed by migrating to the maintained `time`
+  crate; the final graph reports no advisories.
 - The tracked-file secret scan found no credentials, private keys, `.env`,
   runtime state, or logs.
 - A release-mode backtest benchmark ran both checked-in fixtures with

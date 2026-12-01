@@ -1,29 +1,33 @@
-use chrono::NaiveDate;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use time::{format_description::FormatItem, macros::format_description, Date};
 
 use crate::RiskError;
+
+const DATE_FORMAT: &[FormatItem<'static>] = format_description!("[year]-[month]-[day]");
 
 mod opt_date {
     use super::*;
 
-    pub fn serialize<S>(date: &Option<NaiveDate>, serializer: S) -> Result<S::Ok, S::Error>
+    pub fn serialize<S>(date: &Option<Date>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         match date {
-            Some(d) => serializer.serialize_some(&d.format("%Y-%m-%d").to_string()),
+            Some(d) => {
+                let text = d.format(&DATE_FORMAT).map_err(serde::ser::Error::custom)?;
+                serializer.serialize_some(&text)
+            }
             None => serializer.serialize_none(),
         }
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<NaiveDate>, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Date>, D::Error>
     where
         D: Deserializer<'de>,
     {
         let opt = Option::<String>::deserialize(deserializer)?;
         opt.map(|s| {
-            NaiveDate::parse_from_str(&s, "%Y-%m-%d")
-                .map_err(|err| serde::de::Error::custom(err.to_string()))
+            Date::parse(&s, &DATE_FORMAT).map_err(|err| serde::de::Error::custom(err.to_string()))
         })
         .transpose()
     }
@@ -34,10 +38,10 @@ mod opt_date {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DailyRiskState {
     #[serde(with = "opt_date")]
-    pub day: Option<NaiveDate>,
+    pub day: Option<Date>,
     pub day_start_equity: Option<f64>,
     #[serde(with = "opt_date")]
-    pub paused_day: Option<NaiveDate>,
+    pub paused_day: Option<Date>,
 }
 
 /// Reason why new entries are blocked by the risk gate.
@@ -76,7 +80,7 @@ pub struct RiskGateOutcome {
 /// `paperbot.engine.Engine.risk_gate`.
 pub fn evaluate_risk_gate(
     state: &mut DailyRiskState,
-    today_utc: NaiveDate,
+    today_utc: Date,
     equity: f64,
     daily_loss_cap: f64,
     kill_active: bool,
@@ -164,8 +168,9 @@ pub fn evaluate_risk_gate(
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(year: i32, month: u8, day: u8) -> Date {
+        let month = time::Month::try_from(month).unwrap();
+        Date::from_calendar_date(year, month, day).unwrap()
     }
 
     #[test]

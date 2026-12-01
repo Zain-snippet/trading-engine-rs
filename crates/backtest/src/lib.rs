@@ -1,7 +1,7 @@
 //! Historical long-only backtesting. Signals use candle closes; orders execute
 //! at the following candle's open. This is independent from ticker-price sim.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use time::Date;
 use trading_engine_core::Candle;
 use trading_engine_risk::size_backtest_position;
 use trading_engine_strategies::{Strategy, StrategyBar, StrategyError};
@@ -76,7 +76,7 @@ pub struct Metrics {
     pub average_winner: Option<f64>,
     pub average_loser: Option<f64>,
     pub total_fees: f64,
-    pub daily_equity: Vec<(NaiveDate, f64)>,
+    pub daily_equity: Vec<(Date, f64)>,
 }
 
 #[derive(Debug)]
@@ -300,10 +300,8 @@ fn close(
     });
 }
 
-fn date(ts: i64) -> NaiveDate {
-    DateTime::<Utc>::from_timestamp_millis(ts)
-        .expect("candle timestamps are range checked")
-        .date_naive()
+fn date(ts: i64) -> Date {
+    trading_engine_core::utc_date_from_millis(ts).expect("candle timestamps are range checked")
 }
 
 /// Computes metrics using explicit initial capital. Daily returns prepend that
@@ -341,7 +339,7 @@ pub fn metrics(result: &BacktestResult, initial: f64) -> Metrics {
             returns.push(current / previous - 1.0);
             previous = current;
             daily_equity.push((day, current));
-            day = day.succ_opt().expect("bounded date range");
+            day = day.next_day().expect("bounded date range");
         }
     }
     let avg = if returns.is_empty() {

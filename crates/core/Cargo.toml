@@ -6,7 +6,7 @@ description = "Core domain types for the Rust trading engine."
 publish = false
 
 [dependencies]
-chrono.workspace = true
+time.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

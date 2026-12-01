@@ -8,12 +8,11 @@ use std::{
     time::Duration,
 };
 
-use chrono::Utc;
 use trading_engine_binance::{
     AssetBalance, BinancePublicClient, BinanceTestnetClient, Decimal, OrderValidator,
 };
 use trading_engine_config::{BotConfig, SymbolConfig};
-use trading_engine_core::{SymbolId, Timestamp};
+use trading_engine_core::{now_millis, utc_today, SymbolId, Timestamp};
 use trading_engine_live::{LiveStepResult, RiskContext, RuntimeEnvironment, TestnetEngine};
 use trading_engine_persistence::{
     redact_secrets, BotState, Journal, PersistedExchangeOrder, PersistedOrderStatus, StateLock,
@@ -130,7 +129,7 @@ fn run() -> AnyResult<()> {
                 .ok_or("usage: trading-engine candles SYMBOL --environment testnet")?;
             let symbol = SymbolId::parse(symbol_text)?;
             let public = BinancePublicClient::new()?;
-            let now = Timestamp::from_millis(Utc::now().timestamp_millis())?;
+            let now = Timestamp::from_millis(now_millis())?;
             let bars = public.completed_klines(&symbol, config_timeframe(&rest)?, 30, now)?;
             println!("completed candles for {symbol}");
             println!("open_time_utc\topen\thigh\tlow\tclose\tvolume");
@@ -657,9 +656,7 @@ fn run_cycle(
 ) -> AnyResult<()> {
     let marks = ticker_marks(public, &config.symbols)?;
     let delay_seconds = i64::try_from(config.candle_delay_s).unwrap_or(i64::MAX / 1000);
-    let decision_time = Utc::now()
-        .timestamp_millis()
-        .saturating_sub(delay_seconds.saturating_mul(1000));
+    let decision_time = now_millis().saturating_sub(delay_seconds.saturating_mul(1000));
     let now = Timestamp::from_millis(decision_time)?;
     let limit = config.history.min(1000) as u16;
     for symbol_config in &config.symbols {
@@ -676,7 +673,7 @@ fn run_cycle(
             reference_price: Decimal::parse(&mark.to_string())?,
             equity: account_equity,
             free_balances: free,
-            today_utc: Utc::now().date_naive(),
+            today_utc: utc_today(),
             pause_active: config.state_dir.join("PAUSE").exists()
                 || config.state_dir.join("STOP").exists(),
             kill_active: config.state_dir.join("KILL").exists() || !account.can_trade,
@@ -874,7 +871,7 @@ mod tests {
     /// tests can observe the same nanosecond timestamp and then share one
     /// directory.
     fn temp_root(label: &str) -> PathBuf {
-        let suffix = chrono::Utc::now().timestamp_nanos_opt().unwrap();
+        let suffix = trading_engine_core::now_millis();
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         env::temp_dir().join(format!("{label}-{suffix}-{sequence}"))
     }

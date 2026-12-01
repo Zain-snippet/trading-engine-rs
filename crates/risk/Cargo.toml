@@ -6,6 +6,6 @@ description = "Position sizing, equity calculation, and daily risk gate logic."
 publish = false
 
 [dependencies]
-chrono.workspace = true
+time.workspace = true
 serde.workspace = true
 trading-engine-core.workspace = true

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use time::Date;
 use trading_engine_config::BotConfig;
 use trading_engine_core::{Candle, Fill, Money, OrderIntent, Position, Side, SymbolId};
 use trading_engine_persistence::{
@@ -116,7 +116,7 @@ impl SimEngine {
         symbol: &SymbolId,
         candles: &[Candle],
         ticker_price: f64,
-        today_utc: NaiveDate,
+        today_utc: Date,
         kill_active: bool,
         pause_active: bool,
     ) -> Result<StepResult, SimError> {
@@ -372,10 +372,8 @@ impl SimEngine {
 }
 
 fn journal_at(time: trading_engine_core::Timestamp, event: &str) -> JournalEntry {
-    let ts = chrono::DateTime::from_timestamp_millis(time.as_millis())
-        .expect("domain timestamp is range-checked")
-        .format("%Y-%m-%dT%H:%M:%SZ")
-        .to_string();
+    let ts = trading_engine_core::rfc3339_seconds_from_millis(time.as_millis())
+        .expect("domain timestamp is range-checked");
     JournalEntry {
         ts_utc: ts,
         event: event.to_owned(),
@@ -468,8 +466,8 @@ mod tests {
             .collect()
     }
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()
+    fn today() -> Date {
+        time::macros::date!(2024 - 01 - 01)
     }
 
     #[test]
