@@ -132,6 +132,23 @@ pub struct SubmitFailure {
     pub message: String,
 }
 
+/// Binance reports these as HTTP 4xx even though the order outcome is unknown:
+/// `-1000` UNKNOWN, `-1001` DISCONNECTED, `-1006` UNEXPECTED_RESP, `-1007`
+/// TIMEOUT. A submission that may have reached the matching engine must be
+/// reconciled by client order ID, never treated as a clean rejection.
+const AMBIGUOUS_EXCHANGE_CODES: [i64; 4] = [-1000, -1001, -1006, -1007];
+
+fn submission_is_ambiguous(exchange: &trading_engine_binance::TestnetError) -> bool {
+    use trading_engine_binance::TestnetError;
+    match exchange {
+        TestnetError::Transport(_) => true,
+        TestnetError::Http { status, code, .. } => {
+            *status >= 500 || code.is_some_and(|code| AMBIGUOUS_EXCHANGE_CODES.contains(&code))
+        }
+        _ => false,
+    }
+}
+
 pub trait SpotTestnetExecution {
     fn account(&mut self) -> Result<trading_engine_binance::AccountInfo, String>;
     #[allow(clippy::too_many_arguments)]
@@ -187,14 +204,7 @@ impl SpotTestnetExecution for BinanceTestnetClient {
             let (ambiguous, message) = match &error {
                 OrderSubmitError::Validation(_) => (false, error.to_string()),
                 OrderSubmitError::Exchange(exchange) => {
-                    let ambiguous = match exchange {
-                        trading_engine_binance::TestnetError::Transport(_) => true,
-                        trading_engine_binance::TestnetError::Http { status, code, .. } => {
-                            *status >= 500 || *code == Some(-1007)
-                        }
-                        _ => false,
-                    };
-                    (ambiguous, error.to_string())
+                    (submission_is_ambiguous(exchange), error.to_string())
                 }
             };
             SubmitFailure { ambiguous, message }
@@ -270,7 +280,18 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
 
     /// Appends any journal rows committed to the state outbox by a previous
     /// process. Exact-row checks make this safe to repeat after a crash.
+    ///
+    /// The journal is parsed even when the outbox is empty so a truncated or
+    /// corrupt CSV fails closed instead of silently diverging from state.
     fn drain_journal_outbox(&mut self) -> Result<(), LiveError> {
+        let _ = self.journal.read_all()?;
+        self.flush_journal_outbox()
+    }
+
+    /// Appends every pending outbox row and acknowledges the flushed rows.
+    /// Older rows left by a failed append are retried here as well, so a
+    /// transient journal error self-heals without requiring a restart.
+    fn flush_journal_outbox(&mut self) -> Result<(), LiveError> {
         let pending = self.store.pending_journal().to_vec();
         if pending.is_empty() {
             return Ok(());
@@ -286,31 +307,13 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         Ok(())
     }
 
-    /// Persists journal rows through the state outbox before appending them,
-    /// so a crash cannot leave the journal permanently behind the state.
-    fn persist_journal_batch(&mut self, entries: Vec<JournalEntry>) -> Result<(), LiveError> {
-        if entries.is_empty() {
-            return Ok(());
-        }
-        let ids = self.store.enqueue_journal(entries)?;
-        let pending: Vec<_> = self
-            .store
-            .pending_journal()
-            .iter()
-            .filter(|item| ids.contains(&item.id))
-            .cloned()
-            .collect();
-        for item in &pending {
-            if !self.journal.contains(&item.entry)? {
-                self.journal.write(&item.entry)?;
-            }
-        }
-        self.store.ack_journal(&ids)?;
-        Ok(())
-    }
-
-    fn persist_journal(&mut self, entry: JournalEntry) -> Result<(), LiveError> {
-        self.persist_journal_batch(vec![entry])
+    /// Stages journal rows in the state outbox and saves state once, so the
+    /// state mutation and the rows become durable in the same atomic
+    /// replacement. The rows are then appended to the CSV and acknowledged.
+    fn save_with_journal(&mut self, entries: Vec<JournalEntry>) -> Result<(), LiveError> {
+        self.store.stage_journal(entries);
+        self.store.save()?;
+        self.flush_journal_outbox()
     }
 
     pub fn state(&self) -> &BotState {
@@ -362,15 +365,14 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                         .last_candle
                         .insert(order.symbol.clone(), candle.clone());
                 }
-                self.store.save()?;
-                self.persist_journal(JournalEntry {
+                self.save_with_journal(vec![JournalEntry {
                     ts_utc: chrono::Utc::now().to_rfc3339(),
                     event: "reconcile".to_owned(),
                     symbol: order.symbol.clone(),
                     client_id: Some(order.client_order_id.clone()),
                     details: Some(reason.to_owned()),
                     ..JournalEntry::default()
-                })?;
+                }])?;
                 findings.push(format!(
                     "{}: {reason}; no POST was sent",
                     order.client_order_id
@@ -486,14 +488,14 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                             reason: reason.to_owned(),
                             observed_at_ms: chrono::Utc::now().timestamp_millis(),
                         });
-                    self.persist_journal(JournalEntry {
+                    self.save_with_journal(vec![JournalEntry {
                         ts_utc: chrono::Utc::now().to_rfc3339(),
                         event: "reconcile".to_owned(),
                         symbol: symbol.clone(),
                         qty: Some(position.qty.to_string()),
                         details: Some(format!("{reason}; exchange={exchange_qty}")),
                         ..JournalEntry::default()
-                    })?;
+                    }])?;
                 }
                 findings.push(format!("{symbol}: {reason}"));
             } else if let Some(exchange) = self.store.state.exchange.as_mut() {
@@ -512,6 +514,77 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                     != "exchange base balance differs from tracked position; local position retained"
                     || tracked_symbols.contains(&item.symbol)
             });
+        }
+
+        // A configured symbol may hold a base balance that no local position
+        // explains: a manual trade, a lost state file, or a fill that was never
+        // recorded. That is an exchange/local conflict, so halt new entries and
+        // leave the balance untouched for the operator to reconcile.
+        const UNTRACKED_BALANCE_REASON: &str =
+            "exchange base balance has no tracked position; balance left untouched";
+        let configured_symbols: Vec<_> = self
+            .config
+            .symbols
+            .iter()
+            .map(|symbol_config| symbol_config.symbol.clone())
+            .collect();
+        for symbol in &configured_symbols {
+            if tracked_symbols.contains(&symbol.to_string()) {
+                // A later tracked position resolves the earlier warning.
+                if let Some(exchange) = self.store.state.exchange.as_mut() {
+                    exchange.discrepancies.retain(|item| {
+                        !(item.symbol == symbol.to_string()
+                            && item.reason == UNTRACKED_BALANCE_REASON)
+                    });
+                }
+                continue;
+            }
+            let base = symbol.base();
+            let exchange_qty = total_balances.get(base).copied().unwrap_or_default();
+            let exchange_qty_f64 = exchange_qty.to_string().parse::<f64>().unwrap_or(f64::NAN);
+            let untracked = !exchange_qty_f64.is_finite() || exchange_qty_f64 > 1e-8;
+            if untracked {
+                self.store.state.halted = true;
+                let already_recorded = self.store.state.exchange.as_ref().is_some_and(|exchange| {
+                    exchange.discrepancies.iter().any(|item| {
+                        item.symbol == symbol.to_string()
+                            && item.local_quantity == "0"
+                            && item.exchange_quantity == exchange_qty.to_string()
+                            && item.reason == UNTRACKED_BALANCE_REASON
+                    })
+                });
+                if !already_recorded {
+                    self.store
+                        .state
+                        .exchange
+                        .get_or_insert_with(Default::default)
+                        .discrepancies
+                        .push(ReconciliationDiscrepancy {
+                            symbol: symbol.to_string(),
+                            local_quantity: "0".to_owned(),
+                            exchange_quantity: exchange_qty.to_string(),
+                            reason: UNTRACKED_BALANCE_REASON.to_owned(),
+                            observed_at_ms: chrono::Utc::now().timestamp_millis(),
+                        });
+                    self.save_with_journal(vec![JournalEntry {
+                        ts_utc: chrono::Utc::now().to_rfc3339(),
+                        event: "reconcile".to_owned(),
+                        symbol: symbol.to_string(),
+                        qty: Some(exchange_qty.to_string()),
+                        details: Some(format!(
+                            "{UNTRACKED_BALANCE_REASON}; exchange={exchange_qty}"
+                        )),
+                        ..JournalEntry::default()
+                    }])?;
+                }
+                findings.push(format!(
+                    "{symbol}: {UNTRACKED_BALANCE_REASON} (exchange={exchange_qty})"
+                ));
+            } else if let Some(exchange) = self.store.state.exchange.as_mut() {
+                exchange.discrepancies.retain(|item| {
+                    !(item.symbol == symbol.to_string() && item.reason == UNTRACKED_BALANCE_REASON)
+                });
+            }
         }
         self.store.save()?;
         Ok(findings)
@@ -1008,8 +1081,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                 );
             }
         }
-        self.store.save()?;
-        self.persist_journal_batch(journal_entries)?;
+        self.save_with_journal(journal_entries)?;
         Ok(LiveStepResult::OrderSubmitted {
             client_order_id: client_id,
             status: response.status,

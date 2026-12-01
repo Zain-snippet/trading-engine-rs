@@ -239,6 +239,13 @@ impl BinanceTestnetClient {
         Ok(())
     }
 
+    /// Reports the configured base URL for read-only diagnostics. It contains
+    /// no credentials.
+    #[must_use]
+    pub fn endpoint(&self) -> &str {
+        &self.base_url
+    }
+
     /// Signed `GET /api/v3/account`.
     pub fn account(&self) -> Result<AccountInfo, TestnetError> {
         self.request(Method::GET, "/v3/account", Vec::new())

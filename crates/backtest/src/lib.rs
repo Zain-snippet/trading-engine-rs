@@ -631,4 +631,37 @@ mod tests {
         assert_eq!(m.total_fees, 3.0);
         assert_eq!(m.daily_equity.len(), 4);
     }
+
+    #[test]
+    fn metrics_are_finite_for_flat_equity_and_lossless_trades() {
+        let base = 1_700_000_000_000_i64;
+        let point = |timestamp: i64| EquityPoint {
+            timestamp,
+            equity: 100.0,
+            in_position: false,
+            notional_fraction: 0.0,
+        };
+        let result = BacktestResult {
+            equity_curve: vec![point(base), point(base + 86_400_000)],
+            trades: vec![Trade {
+                entry_time: base,
+                exit_time: base + 1,
+                entry: 1.0,
+                exit: 1.2,
+                quantity: 1.0,
+                pnl: 5.0,
+                entry_fee: 0.0,
+                exit_fee: 0.0,
+                reason: ExitReason::Signal,
+            }],
+            total_fees: 0.0,
+        };
+        let m = metrics(&result, 100.0);
+        assert_eq!(m.sharpe, 0.0);
+        assert!(m.total_return.is_finite());
+        assert_eq!(m.max_drawdown, 0.0);
+        assert_eq!(m.profit_factor, None);
+        assert_eq!(m.win_rate, Some(1.0));
+        assert_eq!(m.average_loser, None);
+    }
 }

@@ -253,16 +253,10 @@ impl StateStore {
         self.save()
     }
 
-    /// Atomically commits journal rows to the state outbox. The caller then
-    /// appends them to the CSV and acknowledges them, so a crash at any point
-    /// either loses nothing or replays an idempotent row.
-    pub fn enqueue_journal(
-        &mut self,
-        entries: Vec<JournalEntry>,
-    ) -> Result<Vec<u64>, PersistenceError> {
-        if entries.is_empty() {
-            return Ok(Vec::new());
-        }
+    /// Stages journal rows in the in-memory outbox without writing state.
+    /// Callers that already mutate state should stage first and then save once,
+    /// so the rows and the state change become durable together.
+    pub fn stage_journal(&mut self, entries: Vec<JournalEntry>) -> Vec<u64> {
         let mut ids = Vec::with_capacity(entries.len());
         for entry in entries {
             self.state.journal_sequence = self.state.journal_sequence.saturating_add(1);
@@ -271,6 +265,20 @@ impl StateStore {
                 .journal_outbox
                 .push(JournalOutboxEntry { id, entry });
             ids.push(id);
+        }
+        ids
+    }
+
+    /// Atomically commits journal rows to the state outbox. The caller then
+    /// appends them to the CSV and acknowledges them, so a crash at any point
+    /// either loses nothing or replays an idempotent row.
+    pub fn enqueue_journal(
+        &mut self,
+        entries: Vec<JournalEntry>,
+    ) -> Result<Vec<u64>, PersistenceError> {
+        let ids = self.stage_journal(entries);
+        if ids.is_empty() {
+            return Ok(ids);
         }
         self.save()?;
         Ok(ids)
@@ -619,5 +627,28 @@ mod tests {
         let reopened_again = StateStore::open(&state_path).unwrap();
         assert!(reopened_again.pending_journal().is_empty());
         assert_eq!(reopened_again.state.journal_sequence, 1);
+    }
+
+    #[test]
+    fn staged_journal_rows_become_durable_only_with_the_state_save() {
+        let dir = test_dir("state-stage");
+        std::fs::create_dir_all(&dir).unwrap();
+        let state_path = dir.join("state.json");
+        let mut store = StateStore::open(&state_path).unwrap();
+        let ids = store.stage_journal(vec![crate::JournalEntry::now("fill")
+            .with_symbol("ETH/USDT")
+            .with_client_id("teETHUSDTB123")]);
+        assert_eq!(ids.len(), 1);
+
+        // Staging alone must not touch the file.
+        let on_disk = StateStore::open(&state_path).unwrap();
+        assert!(on_disk.pending_journal().is_empty());
+
+        // The state save publishes the outbox rows atomically with the state.
+        store.save().unwrap();
+        let reloaded = StateStore::open(&state_path).unwrap();
+        assert_eq!(reloaded.pending_journal().len(), 1);
+        assert_eq!(reloaded.pending_journal()[0].id, ids[0]);
+        assert_eq!(reloaded.state.journal_sequence, ids[0]);
     }
 }

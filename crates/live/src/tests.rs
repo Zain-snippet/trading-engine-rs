@@ -9,7 +9,8 @@ use trading_engine_binance::{BinanceTrade, Decimal, ExchangeSymbol, OrderStatus,
 use trading_engine_config::BotConfig;
 use trading_engine_core::{Candle, Money, Side, SymbolId, Timestamp};
 use trading_engine_persistence::{
-    Journal, JournalEntry, PersistedExchangeOrder, PersistedOrderStatus, StateStore,
+    Journal, JournalEntry, PersistedExchangeOrder, PersistedOrderStatus, PersistedPosition,
+    StateStore,
 };
 use trading_engine_strategies::{Strategy, StrategyBar, StrategyError};
 
@@ -291,6 +292,32 @@ fn context(price: &str, usdt: &str, eth: &str, pause: bool, kill: bool) -> RiskC
         pause_active: pause,
         kill_active: kill,
     }
+}
+
+#[test]
+fn ambiguous_submission_classification_covers_unknown_exchange_outcomes() {
+    use trading_engine_binance::TestnetError;
+
+    let http = |status: u16, code: Option<i64>| TestnetError::Http {
+        status,
+        code,
+        message: "synthetic".to_owned(),
+    };
+    assert!(crate::submission_is_ambiguous(&TestnetError::Transport(
+        "timeout".to_owned()
+    )));
+    for code in [-1000, -1001, -1006, -1007] {
+        assert!(
+            crate::submission_is_ambiguous(&http(400, Some(code))),
+            "code {code} must be treated as ambiguous"
+        );
+    }
+    assert!(crate::submission_is_ambiguous(&http(503, None)));
+    assert!(!crate::submission_is_ambiguous(&http(400, Some(-2010))));
+    assert!(!crate::submission_is_ambiguous(&http(401, Some(-2015))));
+    assert!(!crate::submission_is_ambiguous(&TestnetError::Malformed(
+        "x".to_owned()
+    )));
 }
 
 #[test]
@@ -878,6 +905,109 @@ fn restart_closes_prepared_intent_without_posting_and_prevents_signal_replay() {
     let order = &restarted.state().exchange.as_ref().unwrap().orders["prepared-but-not-submitted"];
     assert_eq!(order.status, PersistedOrderStatus::Rejected);
     assert!(order.discrepancy.is_none());
+}
+
+#[test]
+fn untracked_base_balance_halts_entries_and_is_reported() {
+    let (mut engine, _) = engine(true);
+    let balances = HashMap::from([("ETH".to_owned(), Decimal::parse("0.5").unwrap())]);
+    let findings = engine.reconcile_startup(&balances).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert!(engine.state().halted);
+    let discrepancies = &engine.state().exchange.as_ref().unwrap().discrepancies;
+    assert_eq!(discrepancies.len(), 1);
+    assert_eq!(discrepancies[0].local_quantity, "0");
+    assert_eq!(discrepancies[0].exchange_quantity, "0.5");
+
+    // Repeating the observation must not duplicate the finding.
+    let findings = engine.reconcile_startup(&balances).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(
+        engine
+            .state()
+            .exchange
+            .as_ref()
+            .unwrap()
+            .discrepancies
+            .len(),
+        1
+    );
+
+    // Once a matching local position exists, the earlier warning is resolved.
+    engine.store.state.positions.insert(
+        "ETH/USDT".to_owned(),
+        PersistedPosition {
+            qty: 0.5,
+            entry: 2_000.0,
+            stop: 1_900.0,
+            atr: 10.0,
+            entry_time: "2026-01-01T00:00:00Z".to_owned(),
+            candle: "1735689600000".to_owned(),
+            entry_fee: 1.0,
+            client_id: "teETHUSDTB123".to_owned(),
+            order_id: "1".to_owned(),
+            risk_quote: 50.0,
+        },
+    );
+    let findings = engine.reconcile_startup(&balances).unwrap();
+    assert!(findings.is_empty());
+    assert!(engine
+        .state()
+        .exchange
+        .as_ref()
+        .unwrap()
+        .discrepancies
+        .is_empty());
+
+    // A balance at or below the comparison tolerance is treated as settled.
+    engine.store.state.positions.clear();
+    let dust = HashMap::from([("ETH".to_owned(), Decimal::parse("0.000000001").unwrap())]);
+    let findings = engine.reconcile_startup(&dust).unwrap();
+    assert!(findings.is_empty());
+    assert!(engine
+        .state()
+        .exchange
+        .as_ref()
+        .unwrap()
+        .discrepancies
+        .is_empty());
+}
+
+#[test]
+fn corrupt_journal_fails_closed_before_trading_starts() {
+    use std::io::Write as _;
+
+    let (engine, dir) = engine(true);
+    drop(engine);
+    let journal_path = dir.join("journal.csv");
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(&journal_path)
+        .unwrap();
+    writeln!(file, "truncated-row").unwrap();
+    drop(file);
+
+    let strategies = HashMap::from([(
+        symbol(),
+        Box::new(FixedStrategy {
+            enter: true,
+            exit: false,
+        }) as Box<dyn Strategy>,
+    )]);
+    let result = TestnetEngine::open(
+        RuntimeEnvironment::SpotTestnet,
+        test_config(),
+        strategies,
+        rules(),
+        FakeBroker::default(),
+        StateStore::open(dir.join("state.json")).unwrap(),
+        Journal::open(&journal_path).unwrap(),
+    );
+    let error = result.err().expect("corrupt journal must fail closed");
+    assert!(
+        error.to_string().contains("CSV") || error.to_string().contains("csv"),
+        "unexpected error: {error}"
+    );
 }
 
 #[test]

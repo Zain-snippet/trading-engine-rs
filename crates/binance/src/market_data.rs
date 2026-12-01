@@ -91,6 +91,13 @@ impl BinancePublicClient {
         Ok(Self { client, base_url })
     }
 
+    /// Reports the configured base URL for read-only diagnostics. It contains
+    /// no credentials.
+    #[must_use]
+    pub fn endpoint(&self) -> &str {
+        &self.base_url
+    }
+
     /// Retrieves klines in exchange order; duplicate or non-chronological bars
     /// are rejected rather than silently reordered.
     pub fn klines(

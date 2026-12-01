@@ -26,8 +26,9 @@ possible and do not commit the local config, credentials, state, or logs.
 
 `doctor` runs the complete read-only acceptance checklist: configuration,
 credential presence, public connectivity, per-symbol exchange metadata and
-ticker, server-time synchronization, account access, and open orders. It never
-submits, cancels, or mutates an order, and it exits non-zero if any check fails:
+ticker, server-time synchronization, account access, exact-decimal balance
+parsing, configured quote-asset presence, and open orders. It never submits,
+cancels, or mutates an order, and it exits non-zero if any check fails:
 
 ```powershell
 cargo run --locked -p trading-engine-cli -- doctor --environment testnet config.toml
@@ -95,10 +96,13 @@ mismatch, run the one-shot `reconcile` command, inspect `status`, then run
 Stopping the process directly does not liquidate positions. On the next start
 or one-shot `reconcile` command, the engine looks up persisted active or incompletely accounted orders by
 client ID, checks open exchange orders, and compares tracked base quantities to
-Testnet balances. A mismatch is recorded and local positions are retained. An
-untracked open exchange order or failed open-order lookup halts new entries;
-protective exits for already tracked positions remain available. Reconciliation
-findings appear in `status` and in the journal where applicable.
+Testnet balances. A mismatch is recorded and local positions are retained. A
+configured symbol with a non-zero base balance but no locally tracked position
+is also recorded as an unexplained balance and halts new entries until the
+operator reviews it. An untracked open exchange order or failed open-order
+lookup halts new entries; protective exits for already tracked positions remain
+available. Reconciliation findings appear in `status` and in the journal where
+applicable.
 
 ## Safety and limitations
 
@@ -109,8 +113,10 @@ findings appear in `status` and in the journal where applicable.
   A failed synchronization is a warning, not a fatal error. Signed `GET`
   requests retry transient transport/5xx/rate-limit failures a bounded number
   of times and resynchronize once on `-1021`. Signed `POST` order requests are
-  never retried automatically; an ambiguous submission is reconciled by client
-  order ID instead.
+  never retried automatically. Transport failures, 5xx responses, and Binance
+  `-1000`, `-1001`, `-1006`, or `-1007` responses are treated as unknown
+  outcomes and reconciled by client order ID; `-2010` and `-2015` are clean
+  rejections.
 - Authentication, timestamp, and rate-limit failures include operator guidance
   in `doctor` and other command errors. Credential values are never printed.
 - Strategies and long-only spot risk calculations reuse existing workspace
@@ -137,3 +143,6 @@ findings appear in `status` and in the journal where applicable.
   credentialed Testnet order run.
 - `run` is an unattended loop while its process remains active. The CLI does
   not install itself as a Windows service or provide process supervision.
+- The security review and its residual risks are in
+  `docs/security-audit.md`; backtest throughput measurements are in
+  `docs/performance.md`.

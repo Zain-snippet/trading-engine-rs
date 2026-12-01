@@ -9,12 +9,15 @@ use std::{
 };
 
 use chrono::Utc;
-use trading_engine_binance::{BinancePublicClient, BinanceTestnetClient, Decimal, OrderValidator};
+use trading_engine_binance::{
+    AssetBalance, BinancePublicClient, BinanceTestnetClient, Decimal, OrderValidator,
+};
 use trading_engine_config::{BotConfig, SymbolConfig};
 use trading_engine_core::{SymbolId, Timestamp};
 use trading_engine_live::{LiveStepResult, RiskContext, RuntimeEnvironment, TestnetEngine};
 use trading_engine_persistence::{
-    BotState, Journal, PersistedExchangeOrder, PersistedOrderStatus, StateLock, StateStore,
+    redact_secrets, BotState, Journal, PersistedExchangeOrder, PersistedOrderStatus, StateLock,
+    StateStore,
 };
 use trading_engine_risk::compute_equity;
 use trading_engine_strategies::{Donchian, Strategy};
@@ -23,9 +26,25 @@ type AnyResult<T> = Result<T, Box<dyn Error>>;
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("error: {error}");
+        eprintln!("error: {}", redact_environment_secrets(&error.to_string()));
         std::process::exit(1);
     }
+}
+
+/// Scrubs any configured credential value from a message before it reaches a
+/// terminal or log collector. Credentials should never be echoed by this code,
+/// but redaction is a cheap second line of defense.
+fn redact_environment_secrets(message: &str) -> String {
+    let secrets: Vec<String> = ["BINANCE_TESTNET_API_KEY", "BINANCE_TESTNET_API_SECRET"]
+        .iter()
+        .filter_map(|name| env::var(name).ok())
+        .collect();
+    redact_with(message, &secrets)
+}
+
+fn redact_with(message: &str, secrets: &[String]) -> String {
+    let refs: Vec<&str> = secrets.iter().map(String::as_str).collect();
+    redact_secrets(message, &refs)
 }
 
 fn run() -> AnyResult<()> {
@@ -191,7 +210,9 @@ fn positional_args(args: &[String]) -> Vec<&str> {
             skip_value = false;
             continue;
         }
-        if arg == "--environment" || arg == "--interval" {
+        if arg.starts_with("--") && !arg.contains('=') {
+            // Every long option in this CLI takes a value, including unknown
+            // ones, so never treat the following token as positional.
             skip_value = true;
             continue;
         }
@@ -406,6 +427,7 @@ fn run_doctor(path: PathBuf) -> AnyResult<()> {
 
     match BinancePublicClient::new() {
         Ok(public) => {
+            report.pass(format!("endpoint: {}", public.endpoint()));
             report.pass("public client: Spot Testnet endpoint configured");
             match &config {
                 Some(config) => {
@@ -426,6 +448,14 @@ fn run_doctor(path: PathBuf) -> AnyResult<()> {
                                             "exchangeInfo {symbol}: symbol status is {} rather than TRADING",
                                             metadata.status
                                         ));
+                                    }
+                                    match OrderValidator::new(std::iter::once(metadata)) {
+                                        Ok(_) => report.pass(format!(
+                                            "filters {symbol}: LOT_SIZE, MARKET_LOT_SIZE, and notional rules parsed"
+                                        )),
+                                        Err(error) => report.fail(format!(
+                                            "filters {symbol}: {error}"
+                                        )),
                                     }
                                 }
                                 None => report.fail(format!(
@@ -452,6 +482,7 @@ fn run_doctor(path: PathBuf) -> AnyResult<()> {
         match BinanceTestnetClient::from_env() {
             Ok(client) => {
                 report.pass("authenticated client: credentials accepted locally");
+                report.pass(format!("authenticated endpoint: {}", client.endpoint()));
                 match client.sync_time() {
                     Ok(()) => report.pass("server time: synchronized with Spot Testnet"),
                     Err(error) => report.fail(format!(
@@ -471,6 +502,7 @@ fn run_doctor(path: PathBuf) -> AnyResult<()> {
                                 "account: Spot Testnet reports trading disabled for this key",
                             );
                         }
+                        check_account_balances(&account.balances, config.as_ref(), &mut report);
                     }
                     Err(error) => {
                         report.fail(format!("account: {error} (guidance: {})", error.guidance()))
@@ -499,6 +531,41 @@ fn run_doctor(path: PathBuf) -> AnyResult<()> {
     }
     println!("read-only acceptance passed; no orders were submitted");
     Ok(())
+}
+
+/// Validates that every account balance is an exact decimal and that each
+/// configured quote asset appears in the response. It never prints amounts and
+/// never mutates anything.
+fn check_account_balances(
+    balances: &[AssetBalance],
+    config: Option<&BotConfig>,
+    report: &mut AcceptanceReport,
+) {
+    match total_balances(balances) {
+        Ok(total) => report.pass(format!(
+            "account balances: {} asset entries parsed as exact decimals",
+            total.len()
+        )),
+        Err(error) => {
+            report.fail(format!(
+                "account balances: response contained a non-decimal amount ({error})"
+            ));
+            return;
+        }
+    }
+    let Some(config) = config else {
+        return;
+    };
+    for symbol_config in &config.symbols {
+        let quote = symbol_config.symbol.quote();
+        if balances.iter().any(|balance| balance.asset == quote) {
+            report.pass(format!("balance {quote}: present in account response"));
+        } else {
+            report.skip(format!(
+                "balance {quote}: asset not present in account response"
+            ));
+        }
+    }
 }
 
 /// Checks credential presence without reading, printing, or logging values.
@@ -867,6 +934,14 @@ mod tests {
             config_timeframe(&args).unwrap(),
             trading_engine_core::TimeFrame::OneHour
         );
+
+        // An unknown long option must consume its value rather than letting it
+        // be mistaken for the config path.
+        let args: Vec<String> = ["--unknown-option", "value", "config.toml"]
+            .iter()
+            .map(|item| (*item).to_owned())
+            .collect();
+        assert_eq!(positional_args(&args), vec!["config.toml"]);
     }
 
     #[test]
@@ -894,6 +969,40 @@ mod tests {
         report.fail("bad");
         report.skip("later");
         assert_eq!((report.passed, report.failed, report.skipped), (1, 1, 1));
+    }
+
+    #[test]
+    fn error_output_redacts_configured_credentials() {
+        let secrets = vec![
+            "SYNTHETIC_KEY_123".to_owned(),
+            "SYNTHETIC_SECRET_456".to_owned(),
+        ];
+        let message = "request failed for SYNTHETIC_KEY_123 using SYNTHETIC_SECRET_456";
+        let redacted = redact_with(message, &secrets);
+        assert!(!redacted.contains("SYNTHETIC_KEY_123"));
+        assert!(!redacted.contains("SYNTHETIC_SECRET_456"));
+        assert!(redacted.contains("***"));
+    }
+
+    #[test]
+    fn account_balance_check_rejects_non_decimal_amounts() {
+        let valid = vec![AssetBalance {
+            asset: "USDT".to_owned(),
+            free: "100.50000000".to_owned(),
+            locked: "0.00000000".to_owned(),
+        }];
+        let mut report = AcceptanceReport::default();
+        check_account_balances(&valid, None, &mut report);
+        assert_eq!((report.passed, report.failed, report.skipped), (1, 0, 0));
+
+        let invalid = vec![AssetBalance {
+            asset: "USDT".to_owned(),
+            free: "NaN".to_owned(),
+            locked: "0".to_owned(),
+        }];
+        let mut report = AcceptanceReport::default();
+        check_account_balances(&invalid, None, &mut report);
+        assert_eq!((report.passed, report.failed), (0, 1));
     }
 
     #[test]

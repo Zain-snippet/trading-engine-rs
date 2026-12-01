@@ -133,4 +133,27 @@ mod tests {
         drop(second);
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn different_state_directories_are_locked_independently() {
+        let first_dir = test_dir("state-lock-a");
+        let second_dir = test_dir("state-lock-b");
+        let _first = StateLock::acquire(&first_dir).unwrap();
+        let _second = StateLock::acquire(&second_dir).unwrap();
+        let _ = std::fs::remove_dir_all(first_dir);
+        let _ = std::fs::remove_dir_all(second_dir);
+    }
+
+    #[test]
+    fn equivalent_paths_map_to_the_same_lock() {
+        let dir = test_dir("state-lock-alias");
+        let first = StateLock::acquire(&dir).unwrap();
+        // An equivalent but non-identical spelling must not bypass the
+        // in-process registry.
+        let alias = dir.join(".");
+        let error = StateLock::acquire(&alias).unwrap_err();
+        assert!(matches!(error, PersistenceError::Locked(_)));
+        drop(first);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -38,8 +38,11 @@ This checklist tracks the Testnet integration end to end:
 - [P] Single-writer state-directory lock
 - [x] Endpoint allowlist and redirect refusal for both HTTP clients
 - [x] Durable journal outbox with idempotent restart replay
+- [x] Ambiguous Binance 4xx outcome classification (`-1000/-1001/-1006/-1007`)
+- [x] Terminal error redaction and CI checkout credential hardening
 - [x] Baseline acceptance audit (`docs/acceptance-audit.md`)
-- [x] Security and secret-handling audit
+- [x] Security and secret-handling audit (`docs/security-audit.md`)
+- [x] Stable-Rust backtest benchmark and recorded results (`docs/performance.md`)
 - [x] Automated test suite
 - [x] Existing Python–Rust parity golden-test regression
 - [x] Documentation
@@ -75,6 +78,9 @@ This checklist tracks the Testnet integration end to end:
   exchange require the explicit `--environment testnet` option.
 - Ambiguous submissions and unresolved exchange discrepancies block new
   entries. Existing protective exits remain enabled while the process runs.
+- Startup reconciliation also flags a non-zero base balance in a configured
+  symbol when no local position exists, and halts new entries for operator
+  review; the balance is never auto-liquidated.
 - A failed polling cycle is logged and retried after `poll_s`; the process does
   not exit on a transient network error.
 - `stop` and `kill` print a warning when tracked positions remain open, because
@@ -84,13 +90,17 @@ This checklist tracks the Testnet integration end to end:
 - If a position is below market quantity or notional filters, it remains
   tracked and the CLI reports the blocked exit. No automatic liquidation or
   dust conversion is applied.
-- JSON state replacement is atomic. Journal rows are committed through a
-  durable state outbox and replayed idempotently after a crash, avoiding a
-  permanent gap or duplicate row between the two files. A corrupt journal still
-  fails closed at startup.
+- JSON state replacement is atomic, and journal rows are staged in the state
+  outbox before the same save, then appended and acknowledged. A crash at any
+  point loses no event and cannot duplicate one on replay. A corrupt journal
+  still fails closed at startup.
 - Both HTTP clients accept only the fixed Spot Testnet base (plus loopback in
   unit tests) and refuse redirects, so authenticated headers cannot be
   forwarded to another host.
+- A submission that fails with a transport error, a 5xx response, or Binance
+  `-1000`, `-1001`, `-1006`, or `-1007` is treated as an unknown outcome. The
+  process halts new entries and reconciles by client order ID instead of
+  assuming rejection or resubmitting.
 - `run`, `reconcile`, and `resume` hold an exclusive advisory lock on
   `state_dir/testnet.lock`. A second writer fails with a clear error instead of
   racing on the state file. The lock is released when the process exits.

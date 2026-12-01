@@ -75,12 +75,43 @@ claims were re-checked against the checked-out source, tests, and remote branch.
 - Clean worktree, crate layout, CI workflow contents, and status document.
 - Authenticated requests now reject non-Testnet base URLs and do not follow
   HTTP redirects, so the API-key header cannot be forwarded to another host.
-- Journal appends are flushed to durable storage and protected by a state
-  outbox with idempotent restart replay.
+  Dedicated tests prove the redirect target is never contacted.
+- Journal rows are staged in the state outbox and become durable in the same
+  atomic state replacement as the position or reconciliation change. Restart
+  replay is idempotent by exact row, with unit tests for stage, save, crash
+  before acknowledgement, and repeated startup.
+- Binance HTTP 4xx codes `-1000`, `-1001`, `-1006`, and `-1007`, all 5xx
+  responses, and transport failures are classified as ambiguous submissions.
+  They halt new entries and are reconciled by client order ID; `-2010` and
+  `-2015` remain clean rejections. A regression test covers the classification.
+- CLI terminal errors are passed through secret redaction before printing.
+- `doctor` validates the exact decimals of every account balance and reports
+  whether each configured quote asset is present, without printing amounts.
+- Startup reconciliation flags a configured symbol whose exchange base balance
+  is non-zero without a tracked local position, records it once, and halts new
+  entries. Dust at or below `1e-8` is treated as settled.
+- A corrupt or truncated journal fails closed when the engine opens, even when
+  the state outbox is empty; a regression test appends a malformed row and
+  asserts that startup is refused.
+- The full locked dependency graph (180 packages) was queried against OSV; one
+  informational unmaintained advisory (`chrono`, RUSTSEC-2026-0543) was found
+  and documented with a migration plan.
+- The tracked-file secret scan found no credentials, private keys, `.env`,
+  runtime state, or logs.
+- A release-mode backtest benchmark ran both checked-in fixtures with
+  deterministic trade counts; results are in `docs/performance.md`.
+- The state lock rejects equivalent path spellings of the same directory and
+  allows independent state directories, which documents its exact scope.
+
+## Test count after this cycle
+
+- 178 tests pass with `cargo test --locked --all-targets`.
+- `cargo fmt --all -- --check` and
+  `cargo clippy --locked --all-targets --all-features -- -D warnings` pass.
 
 ## Requires credentials or explicit authorization
 
-- Authenticated `doctor` account/open-order checks.
+- Authenticated `doctor` account/open-order checks beyond local validation.
 - Real Testnet order submission, cancellation, partial-fill observation, and
   final reconciliation.
 - Any claim of live trading success.
