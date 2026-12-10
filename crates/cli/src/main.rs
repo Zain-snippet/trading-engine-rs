@@ -10,6 +10,7 @@ use std::{
 
 use trading_engine_binance::{
     AssetBalance, BinancePublicClient, BinanceTestnetClient, Decimal, OrderValidator,
+    TestnetCredentials,
 };
 use trading_engine_config::{BotConfig, SymbolConfig};
 use trading_engine_core::{now_millis, utc_today, SymbolId, Timestamp};
@@ -521,7 +522,9 @@ fn run_doctor(path: PathBuf) -> AnyResult<()> {
             )),
         }
     } else {
-        report.skip("authenticated checks: set both Testnet environment variables to run them");
+        report.skip(
+            "authenticated checks: provide both usable Testnet environment variables to run them",
+        );
     }
 
     report.summary();
@@ -567,7 +570,8 @@ fn check_account_balances(
     }
 }
 
-/// Checks credential presence without reading, printing, or logging values.
+/// Checks credential presence and usability without reading, printing, or
+/// logging values.
 fn credential_presence(key: Option<&str>, secret: Option<&str>) -> Result<(), String> {
     let mut missing = Vec::new();
     if key.is_none_or(|value| value.trim().is_empty()) {
@@ -576,11 +580,17 @@ fn credential_presence(key: Option<&str>, secret: Option<&str>) -> Result<(), St
     if secret.is_none_or(|value| value.trim().is_empty()) {
         missing.push("BINANCE_TESTNET_API_SECRET");
     }
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("credentials: missing {}", missing.join(", ")))
+    if !missing.is_empty() {
+        return Err(format!("credentials: missing {}", missing.join(", ")));
     }
+    // Reject control characters and non-ASCII text here so `doctor` names the
+    // malformed variable instead of reporting an opaque request-builder error.
+    TestnetCredentials::new(
+        key.unwrap_or_default().to_owned(),
+        secret.unwrap_or_default().to_owned(),
+    )
+    .map(|_| ())
+    .map_err(|error| error.to_string())
 }
 
 #[derive(Default)]
@@ -957,6 +967,15 @@ mod tests {
         assert!(
             credential_presence(Some(" public-test-key "), Some(" not-a-real-secret ")).is_ok()
         );
+
+        let control =
+            credential_presence(Some("public\x0btest-key"), Some("not-a-real-secret")).unwrap_err();
+        assert!(control.contains("BINANCE_TESTNET_API_KEY"));
+        assert!(!control.contains("public\x0btest-key"));
+        let non_ascii =
+            credential_presence(Some("public-test-key"), Some("not-a-r\u{00e9}al-secret"))
+                .unwrap_err();
+        assert!(non_ascii.contains("BINANCE_TESTNET_API_SECRET"));
     }
 
     #[test]

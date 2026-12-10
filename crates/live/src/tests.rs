@@ -317,6 +317,14 @@ fn ambiguous_submission_classification_covers_unknown_exchange_outcomes() {
     assert!(!crate::submission_is_ambiguous(&TestnetError::Malformed(
         "x".to_owned()
     )));
+    // A locally refused request never reached the matching engine, so it is a
+    // clean rejection and must not trigger reconciliation.
+    assert!(!crate::submission_is_ambiguous(
+        &TestnetError::RequestBuild("builder error: failed to parse header value".to_owned())
+    ));
+    assert!(!crate::submission_is_ambiguous(
+        &TestnetError::InvalidCredentials("BINANCE_TESTNET_API_KEY is malformed")
+    ));
 }
 
 #[test]

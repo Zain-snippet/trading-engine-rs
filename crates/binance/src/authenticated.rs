@@ -25,6 +25,13 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Debug)]
 pub enum TestnetError {
     MissingCredentials,
+    /// A credential value cannot be sent: Binance keys are printable ASCII,
+    /// so control characters or non-ASCII text mean a corrupted paste.
+    InvalidCredentials(&'static str),
+    /// `reqwest` refused to build the request locally (for example an illegal
+    /// header value). No bytes reached the network, so this is deterministic
+    /// and must never be treated as an ambiguous order outcome.
+    RequestBuild(String),
     Transport(String),
     Http {
         status: u16,
@@ -42,6 +49,12 @@ impl fmt::Display for TestnetError {
                 f,
                 "set BINANCE_TESTNET_API_KEY and BINANCE_TESTNET_API_SECRET"
             ),
+            Self::InvalidCredentials(message) => {
+                write!(f, "invalid Testnet credentials: {message}")
+            }
+            Self::RequestBuild(message) => {
+                write!(f, "Testnet request could not be built: {message}")
+            }
             Self::Transport(message) => write!(f, "Testnet request failed: {message}"),
             Self::Http {
                 status,
@@ -122,6 +135,12 @@ impl TestnetError {
                 Self::MissingCredentials => {
                     "set both Testnet environment variables in the current shell"
                 }
+                Self::InvalidCredentials(_) => {
+                    "re-enter the values shown in the Spot Testnet dashboard without quotes, spaces, or line breaks"
+                }
+                Self::RequestBuild(_) => {
+                    "the signed request could not be built locally; check that the credentials contain only printable ASCII characters"
+                }
                 Self::Transport(_) => {
                     "check network connectivity and that the Spot Testnet endpoint is reachable"
                 }
@@ -154,6 +173,20 @@ impl TestnetCredentials {
         let api_secret = api_secret.trim().to_owned();
         if api_key.is_empty() || api_secret.is_empty() {
             return Err(TestnetError::MissingCredentials);
+        }
+        // A control character (for example an embedded newline from a
+        // multi-line paste) or non-ASCII text cannot be put in the
+        // `X-MBX-APIKEY` header. Rejecting it here names the offending
+        // variable instead of surfacing an opaque `reqwest` builder error.
+        if !api_key.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(TestnetError::InvalidCredentials(
+                "BINANCE_TESTNET_API_KEY contains non-printable or non-ASCII characters",
+            ));
+        }
+        if !api_secret.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(TestnetError::InvalidCredentials(
+                "BINANCE_TESTNET_API_SECRET contains non-printable or non-ASCII characters",
+            ));
         }
         Ok(Self {
             api_key,
@@ -197,7 +230,7 @@ impl BinanceTestnetClient {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("trading-engine-rs/", env!("CARGO_PKG_VERSION")))
             .build()
-            .map_err(|error| TestnetError::Transport(error.to_string()))?;
+            .map_err(transport_error)?;
         Ok(Self {
             client,
             base_url,
@@ -222,11 +255,9 @@ impl BinanceTestnetClient {
             .client
             .get(format!("{}/v3/time", self.base_url))
             .send()
-            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
+            .map_err(transport_error)?;
         let status = response.status();
-        let body = response
-            .text()
-            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
+        let body = response.text().map_err(transport_error)?;
         if !status.is_success() {
             return Err(http_error(status, &body));
         }
@@ -259,13 +290,9 @@ impl BinanceTestnetClient {
         if let Some(symbol) = symbol {
             request = request.query(&[("symbol", symbol.binance_symbol())]);
         }
-        let response = request
-            .send()
-            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
+        let response = request.send().map_err(transport_error)?;
         let status = response.status();
-        let body = response
-            .text()
-            .map_err(|error| TestnetError::Transport(error.without_url().to_string()))?;
+        let body = response.text().map_err(transport_error)?;
         if !status.is_success() {
             return Err(http_error(status, &body));
         }
@@ -426,16 +453,14 @@ impl BinanceTestnetClient {
                 Ok(response) => {
                     let status = response.status();
                     retry_after = retry_after_seconds(response.headers());
-                    let body = response.text().map_err(|error| {
-                        TestnetError::Transport(error.without_url().to_string())
-                    })?;
+                    let body = response.text().map_err(transport_error)?;
                     if status.is_success() {
                         return serde_json::from_str(&body)
                             .map_err(|error| TestnetError::Malformed(error.to_string()));
                     }
                     http_error(status, &body)
                 }
-                Err(error) => TestnetError::Transport(error.without_url().to_string()),
+                Err(error) => transport_error(error),
             };
             let can_retry = idempotent && attempt < max_attempts;
             if can_retry && error.is_timestamp_error() && self.sync_time().is_ok() {
@@ -511,6 +536,30 @@ fn valid_positive_decimal(value: &str) -> bool {
 /// or production URL cannot silently receive signed requests.
 fn is_permitted_testnet_base(base_url: &str) -> bool {
     base_url == TESTNET_REST_BASE || (cfg!(test) && base_url.starts_with("http://127.0.0.1:"))
+}
+
+/// Maps a `reqwest` failure to a Testnet error.
+///
+/// The URL is always stripped because signed URLs contain the HMAC signature.
+/// The source chain is kept because `reqwest` reports builder failures as a
+/// bare "builder error" with the actual cause (for example an illegal header
+/// value) only in `source()`.
+fn transport_error(error: reqwest::Error) -> TestnetError {
+    use std::error::Error as _;
+
+    let error = error.without_url();
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    if error.is_builder() {
+        TestnetError::RequestBuild(message)
+    } else {
+        TestnetError::Transport(message)
+    }
 }
 
 fn http_error(status: reqwest::StatusCode, body: &str) -> TestnetError {
@@ -1116,6 +1165,64 @@ mod tests {
             .contains("x-mbx-apikey: public-test-key\r\n"));
         assert!(!request.contains("not-a-real-secret"));
         assert!(TestnetCredentials::new(" \n".to_owned(), "secret".to_owned()).is_err());
+    }
+
+    #[test]
+    fn credentials_with_control_or_non_ascii_bytes_are_rejected_before_transport() {
+        for rejected in [
+            "public\x0btest-key",
+            "public\ntest-key",
+            "public\rtest-key",
+            "p\u{00e9}blic-key",
+            "\u{feff}public-key",
+        ] {
+            let error = match TestnetCredentials::new(rejected.to_owned(), "secret".to_owned()) {
+                Err(error) => error,
+                Ok(_) => panic!("unusable key must be rejected before a request is built"),
+            };
+            match &error {
+                TestnetError::InvalidCredentials(message) => {
+                    assert!(message.contains("BINANCE_TESTNET_API_KEY"), "{message}");
+                }
+                other => panic!("expected InvalidCredentials, got {other:?}"),
+            }
+            assert!(error.guidance().contains("dashboard"));
+        }
+        let error = match TestnetCredentials::new("key".to_owned(), "sec\x00ret".to_owned()) {
+            Err(error) => error,
+            Ok(_) => panic!("unusable secret must be rejected"),
+        };
+        match &error {
+            TestnetError::InvalidCredentials(message) => {
+                assert!(message.contains("BINANCE_TESTNET_API_SECRET"), "{message}");
+            }
+            other => panic!("expected InvalidCredentials, got {other:?}"),
+        }
+        // Surrounding whitespace is still trimmed rather than rejected.
+        assert!(TestnetCredentials::new(" key \r\n".to_owned(), " secret ".to_owned()).is_ok());
+    }
+
+    #[test]
+    fn request_build_failures_keep_their_cause_and_are_not_transient() {
+        let failure = reqwest::blocking::Client::new()
+            .get("https://testnet.binance.vision/api/v3/account")
+            .header("X-MBX-APIKEY", "\u{0b}")
+            .send()
+            .expect_err("an illegal header value must fail before any transport");
+        assert!(failure.is_builder());
+        let mapped = transport_error(failure);
+        match &mapped {
+            TestnetError::RequestBuild(message) => {
+                assert!(message.starts_with("builder error"), "{message}");
+                assert!(
+                    message.len() > "builder error".len(),
+                    "the source chain must be preserved: {message}"
+                );
+            }
+            other => panic!("expected a request-build error, got {other:?}"),
+        }
+        assert!(!mapped.is_transient());
+        assert!(mapped.guidance().contains("printable ASCII"));
     }
 
     #[test]
