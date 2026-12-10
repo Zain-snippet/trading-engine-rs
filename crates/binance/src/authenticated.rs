@@ -11,7 +11,7 @@ use hmac::{Hmac, Mac};
 use reqwest::{blocking::Client, Method};
 use serde::Deserialize;
 use serde_json::Value;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use trading_engine_core::{Side, SymbolId};
 
 const TESTNET_REST_BASE: &str = "https://testnet.binance.vision/api";
@@ -193,6 +193,22 @@ impl TestnetCredentials {
             api_secret,
         })
     }
+
+    /// Stable, non-reversible fingerprint of the API key, used only to
+    /// coordinate local processes that would otherwise trade the same Testnet
+    /// account concurrently. It contains no secret material and cannot be used
+    /// to recover the key. Different API keys (even for the same Binance
+    /// account) produce different fingerprints.
+    #[must_use]
+    pub fn account_fingerprint(&self) -> String {
+        let digest = Sha256::digest(self.api_key.as_bytes());
+        let mut fingerprint = String::with_capacity(32);
+        for byte in &digest[..16] {
+            use fmt::Write as _;
+            let _ = write!(fingerprint, "{byte:02x}");
+        }
+        fingerprint
+    }
 }
 
 pub struct BinanceTestnetClient {
@@ -275,6 +291,14 @@ impl BinanceTestnetClient {
     #[must_use]
     pub fn endpoint(&self) -> &str {
         &self.base_url
+    }
+
+    /// Non-secret fingerprint of the account identity, used for local
+    /// account-wide execution locking. See
+    /// [`TestnetCredentials::account_fingerprint`].
+    #[must_use]
+    pub fn account_fingerprint(&self) -> String {
+        self.credentials.account_fingerprint()
     }
 
     /// Signed `GET /api/v3/account`.
@@ -1037,6 +1061,32 @@ mod tests {
     }
 
     #[test]
+    fn authentication_errors_are_not_retried() {
+        let (client, server) = mock_sequence(vec![(
+            401,
+            r#"{"code":-2015,"msg":"Invalid API-key, IP, or permissions for action."}"#.to_owned(),
+        )]);
+        let error = client.account().unwrap_err();
+        assert!(error.is_auth_error());
+        assert!(!error.is_transient());
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1, "an auth failure must not be retried");
+    }
+
+    #[test]
+    fn permanent_api_errors_are_not_retried() {
+        let (client, server) = mock_sequence(vec![(
+            400,
+            r#"{"code":-2010,"msg":"Account has insufficient balance for requested action."}"#
+                .to_owned(),
+        )]);
+        let error = client.account().unwrap_err();
+        assert_eq!(error.code(), Some(-2010));
+        assert!(!error.is_transient());
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
+
+    #[test]
     fn signed_get_retries_rate_limit_then_succeeds() {
         let (client, server) = mock_sequence(vec![
             (
@@ -1200,6 +1250,33 @@ mod tests {
         }
         // Surrounding whitespace is still trimmed rather than rejected.
         assert!(TestnetCredentials::new(" key \r\n".to_owned(), " secret ".to_owned()).is_ok());
+    }
+
+    #[test]
+    fn account_fingerprint_is_stable_non_secret_and_key_specific() {
+        let first = TestnetCredentials::new(
+            " public-test-key \r\n".to_owned(),
+            "not-a-real-secret".to_owned(),
+        )
+        .unwrap();
+        let trimmed =
+            TestnetCredentials::new("public-test-key".to_owned(), "not-a-real-secret".to_owned())
+                .unwrap();
+        let other = TestnetCredentials::new(
+            "public-test-key-2".to_owned(),
+            "not-a-real-secret".to_owned(),
+        )
+        .unwrap();
+
+        let fingerprint = first.account_fingerprint();
+        assert_eq!(fingerprint, trimmed.account_fingerprint());
+        assert_ne!(fingerprint, other.account_fingerprint());
+        assert_eq!(fingerprint.len(), 32);
+        assert!(fingerprint
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+        assert!(!fingerprint.contains("public-test-key"));
+        assert!(!fingerprint.contains("not-a-real-secret"));
     }
 
     #[test]

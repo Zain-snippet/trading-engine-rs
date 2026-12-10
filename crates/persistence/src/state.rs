@@ -442,6 +442,22 @@ mod tests {
     }
 
     #[test]
+    fn corrupt_state_json_fails_closed_without_resetting_state() {
+        let dir = test_dir("state-corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let corrupt = b"{ this is not valid json";
+        std::fs::write(&path, corrupt).unwrap();
+
+        let error = StateStore::open(&path).unwrap_err();
+        assert!(matches!(error, PersistenceError::Json(_)));
+        // The original file is left untouched for operator recovery; startup
+        // must never fall back to an empty state and trade from zero.
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn round_trips_default_state() {
         let dir = test_dir("state-test");
         std::fs::create_dir_all(&dir).unwrap();

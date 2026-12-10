@@ -10,6 +10,12 @@ pub enum PersistenceError {
     /// directory. Two concurrent `run` processes could otherwise race on the
     /// same state file and submit duplicate orders.
     Locked(std::path::PathBuf),
+    /// Another process already holds the account-wide lock for this Spot
+    /// Testnet API key. Different state directories would otherwise allow two
+    /// processes to trade the same account concurrently.
+    AccountLocked(std::path::PathBuf),
+    /// The account lock identity was not a non-secret alphanumeric fingerprint.
+    InvalidLockIdentity,
 }
 
 impl From<std::io::Error> for PersistenceError {
@@ -40,6 +46,14 @@ impl fmt::Display for PersistenceError {
                 f,
                 "state directory is already in use by another process: {}",
                 path.display()
+            ),
+            Self::AccountLocked(path) => write!(
+                f,
+                "Spot Testnet account is already in use by another process (lock file {}); stop the other run or reconcile process first",
+                path.display()
+            ),
+            Self::InvalidLockIdentity => f.write_str(
+                "account lock identity must be a non-empty ASCII alphanumeric fingerprint",
             ),
         }
     }

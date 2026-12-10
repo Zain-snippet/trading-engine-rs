@@ -16,8 +16,8 @@ use trading_engine_config::{BotConfig, SymbolConfig};
 use trading_engine_core::{now_millis, utc_today, SymbolId, Timestamp};
 use trading_engine_live::{LiveStepResult, RiskContext, RuntimeEnvironment, TestnetEngine};
 use trading_engine_persistence::{
-    redact_secrets, BotState, Journal, PersistedExchangeOrder, PersistedOrderStatus, StateLock,
-    StateStore,
+    account_lock_directory, redact_secrets, AccountLock, BotState, Journal, PersistedExchangeOrder,
+    PersistedOrderStatus, StateLock, StateStore,
 };
 use trading_engine_risk::compute_equity;
 use trading_engine_strategies::{Donchian, Strategy};
@@ -110,8 +110,14 @@ fn run() -> AnyResult<()> {
         "reconcile" => {
             require_testnet(&rest)?;
             let config = read_config(&config_path(&rest))?;
+            // Account-wide lock first, then the state-directory lock, so every
+            // process acquires in the same order and cannot deadlock.
+            let client = BinanceTestnetClient::from_env()?;
+            let _account_lock =
+                AccountLock::acquire(&client.account_fingerprint(), &account_lock_directory())?;
+            let client = synchronize(client);
             let _lock = StateLock::acquire(&config.state_dir)?;
-            let mut engine = build_engine(&config)?;
+            let mut engine = build_engine(&config, client)?;
             let account = engine.account()?;
             let findings = engine.reconcile_startup(&total_balances(&account.balances)?)?;
             if findings.is_empty() {
@@ -258,11 +264,17 @@ fn read_config(path: &Path) -> AnyResult<BotConfig> {
 /// signed-request clock with Binance server time. A failed sync is non-fatal:
 /// the client continues with the host clock and reports a warning.
 fn testnet_client() -> AnyResult<BinanceTestnetClient> {
-    let client = BinanceTestnetClient::from_env()?;
+    Ok(synchronize(BinanceTestnetClient::from_env()?))
+}
+
+/// Best-effort server-time synchronization. Signed requests still carry a
+/// timestamp when the clock is already close enough, so a failed
+/// synchronization is reported but not fatal.
+fn synchronize(client: BinanceTestnetClient) -> BinanceTestnetClient {
     if let Err(error) = client.sync_time() {
         eprintln!("warning: could not synchronize with Spot Testnet server time: {error}");
     }
-    Ok(client)
+    client
 }
 
 fn control(command: &str, path: PathBuf) -> AnyResult<()> {
@@ -625,9 +637,15 @@ impl AcceptanceReport {
 }
 
 fn run_engine(config: BotConfig) -> AnyResult<()> {
+    // Account-wide coordination comes before the state-directory lock; both are
+    // held for the lifetime of the execution loop and released on exit.
+    let client = BinanceTestnetClient::from_env()?;
+    let _account_lock =
+        AccountLock::acquire(&client.account_fingerprint(), &account_lock_directory())?;
+    let client = synchronize(client);
     let _lock = StateLock::acquire(&config.state_dir)?;
     let public = BinancePublicClient::new()?;
-    let mut engine = build_engine(&config)?;
+    let mut engine = build_engine(&config, client)?;
     let account = engine.account()?;
     if !account.can_trade {
         eprintln!(
@@ -741,8 +759,10 @@ fn fill_quantity_is_accounted(order: &PersistedExchangeOrder) -> bool {
     filled == executed
 }
 
-fn build_engine(config: &BotConfig) -> AnyResult<TestnetEngine<BinanceTestnetClient>> {
-    let client = testnet_client()?;
+fn build_engine(
+    config: &BotConfig,
+    client: BinanceTestnetClient,
+) -> AnyResult<TestnetEngine<BinanceTestnetClient>> {
     let mut metadata = Vec::new();
     for symbol_config in &config.symbols {
         metadata.extend(client.exchange_info(Some(&symbol_config.symbol))?.symbols);

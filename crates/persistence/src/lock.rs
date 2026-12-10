@@ -98,6 +98,145 @@ impl Drop for StateLock {
     }
 }
 
+/// In-process registry of account lock files that are already held. Mirrors
+/// [`held_paths`] for the same Windows process-scoped lock behavior.
+fn held_account_paths() -> &'static Mutex<HashSet<PathBuf>> {
+    static HELD: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    HELD.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn account_registry() -> std::sync::MutexGuard<'static, HashSet<PathBuf>> {
+    held_account_paths()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Per-user directory that holds account-wide lock files.
+///
+/// It is deliberately outside every state directory so two configurations with
+/// different `state_dir` values still coordinate. On Windows the lock lives
+/// under `%LOCALAPPDATA%`; elsewhere under `$XDG_STATE_HOME` or
+/// `$HOME/.local/state`. The temporary directory is a last-resort fallback
+/// when no home directory variable is present.
+#[must_use]
+pub fn account_lock_directory() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            return PathBuf::from(local)
+                .join("trading-engine-rs")
+                .join("account-locks");
+        }
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            return PathBuf::from(profile)
+                .join(".trading-engine-rs")
+                .join("account-locks");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(state) = std::env::var_os("XDG_STATE_HOME") {
+            return PathBuf::from(state)
+                .join("trading-engine-rs")
+                .join("account-locks");
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home)
+                .join(".local")
+                .join("state")
+                .join("trading-engine-rs")
+                .join("account-locks");
+        }
+    }
+    std::env::temp_dir().join("trading-engine-rs-account-locks")
+}
+
+/// Cross-process lock for one Spot Testnet API key.
+///
+/// The state-directory lock cannot see a second process that uses a different
+/// `state_dir` but the same Testnet account. This lock closes that gap on one
+/// machine and user profile: the identity is a non-secret fingerprint of the
+/// API key, so no credential is written to the lock file or its name.
+///
+/// Limitations are deliberate: different API keys for the same Binance account,
+/// or processes on different machines, are not coordinated. Use one key per
+/// account and one machine per account when running execution loops.
+#[derive(Debug)]
+pub struct AccountLock {
+    file: File,
+    path: PathBuf,
+    key: PathBuf,
+}
+
+impl AccountLock {
+    /// Acquires the exclusive account lock in `directory`, creating it if
+    /// needed. Returns [`PersistenceError::AccountLocked`] when another process
+    /// (or another lock in this process) already holds the same identity.
+    pub fn acquire(identity: &str, directory: &Path) -> Result<Self, PersistenceError> {
+        if identity.is_empty() || !identity.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            return Err(PersistenceError::InvalidLockIdentity);
+        }
+        std::fs::create_dir_all(directory)?;
+        let canonical_dir = directory
+            .canonicalize()
+            .unwrap_or_else(|_| directory.to_path_buf());
+        let path = canonical_dir.join(format!("account-{identity}.lock"));
+        {
+            let mut held = account_registry();
+            if !held.insert(path.clone()) {
+                return Err(PersistenceError::AccountLocked(path));
+            }
+        }
+        let file = match OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) => {
+                account_registry().remove(&path);
+                return Err(PersistenceError::Io(error));
+            }
+        };
+        match file.try_lock_exclusive() {
+            Ok(()) => Ok(Self {
+                file,
+                key: path.clone(),
+                path,
+            }),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                account_registry().remove(&path);
+                Err(PersistenceError::AccountLocked(path))
+            }
+            Err(error) => {
+                account_registry().remove(&path);
+                Err(PersistenceError::Io(error))
+            }
+        }
+    }
+
+    /// Path of the advisory lock file, useful for operator diagnostics. It
+    /// contains only the non-secret fingerprint.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for AccountLock {
+    fn drop(&mut self) {
+        let _ = FileExt::unlock(&self.file);
+        account_registry().remove(&self.key);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -154,6 +293,55 @@ mod tests {
         let error = StateLock::acquire(&alias).unwrap_err();
         assert!(matches!(error, PersistenceError::Locked(_)));
         drop(first);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn account_lock_is_exclusive_per_identity_and_released_on_drop() {
+        let dir = test_dir("account-lock");
+        let first = AccountLock::acquire("0123456789abcdef", &dir).unwrap();
+        assert!(first.path().ends_with("account-0123456789abcdef.lock"));
+        assert!(!first.path().to_string_lossy().contains("secret"));
+
+        let error = AccountLock::acquire("0123456789abcdef", &dir).unwrap_err();
+        assert!(matches!(error, PersistenceError::AccountLocked(_)));
+        assert!(error.to_string().contains("account is already in use"));
+        assert!(error.to_string().contains("account-0123456789abcdef.lock"));
+
+        // An equivalent path spelling must map to the same lock file.
+        let alias = dir.join(".");
+        assert!(matches!(
+            AccountLock::acquire("0123456789abcdef", &alias).unwrap_err(),
+            PersistenceError::AccountLocked(_)
+        ));
+
+        drop(first);
+        let second = AccountLock::acquire("0123456789abcdef", &dir).unwrap();
+        drop(second);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn different_account_identities_and_directories_are_independent() {
+        let first_dir = test_dir("account-lock-a");
+        let second_dir = test_dir("account-lock-b");
+        let first = AccountLock::acquire("aaaaaaaaaaaaaaaa", &first_dir).unwrap();
+        let other_identity = AccountLock::acquire("bbbbbbbbbbbbbbbb", &first_dir).unwrap();
+        let other_directory = AccountLock::acquire("aaaaaaaaaaaaaaaa", &second_dir).unwrap();
+        drop((first, other_identity, other_directory));
+        std::fs::remove_dir_all(first_dir).unwrap();
+        std::fs::remove_dir_all(second_dir).unwrap();
+    }
+
+    #[test]
+    fn account_lock_identity_must_be_a_plain_fingerprint() {
+        let dir = test_dir("account-lock-invalid");
+        for bad in ["", "../escape", "a/b", "a b", "nön-ascii"] {
+            assert!(matches!(
+                AccountLock::acquire(bad, &dir).unwrap_err(),
+                PersistenceError::InvalidLockIdentity
+            ));
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 }
