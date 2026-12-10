@@ -111,13 +111,17 @@ environment variables, and its secret is used only as an HMAC key. Memory
 zeroization is not implemented; any process that can read the bot's memory can
 already read its environment.
 
-### Accepted: the state lock is directory-scoped
+### Accepted: the account lock is local and API-key-scoped
 
 `StateLock` prevents two writers on the same state directory, including across
-processes on Unix and within one process on Windows. Two different state
-directories configured for the same Testnet account remain uncoordinated. This
-is documented in the operator guide and cannot be solved locally without a
-server-side lease.
+processes on Unix and within one process on Windows. `AccountLock` extends that
+to one machine and user profile by locking a non-secret fingerprint of the API
+key in a per-user directory outside every state directory. The fingerprint is
+the first 16 bytes of SHA-256 as hex; it cannot be used to authenticate and is
+not a credential, though it is derived from the key and should still be treated
+as an opaque identifier. Different API keys for the same Binance account and
+processes on different machines remain uncoordinated. Closing that fully needs a
+server-side lease, which is deliberately out of scope.
 
 ## Residual risk summary
 
@@ -126,6 +130,7 @@ server-side lease.
 | Exchange endpoint allowlist | Enforced in code, tested |
 | Redirect/key forwarding | Refused, tested |
 | Signed POST retry | Never retried; ambiguous outcomes reconciled by client ID |
+| Concurrent executions | State-directory and local account lock fail closed |
 | Credential format | Non-printable/non-ASCII values rejected by name before any request |
 | Request-builder failures | Cause chain preserved; not retried; not ambiguous |
 | Credential logging | No `Debug`, explicit redaction before terminal output |

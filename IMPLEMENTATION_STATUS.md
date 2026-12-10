@@ -36,6 +36,7 @@ This checklist tracks the Testnet integration end to end:
 - [P] Testnet error classification and bounded read-only retry
 - [P] Read-only Testnet acceptance command (`doctor`)
 - [P] Single-writer state-directory lock
+- [x] Account-wide API-key lock for `run`/`reconcile` (non-secret fingerprint)
 - [x] Endpoint allowlist and redirect refusal for both HTTP clients
 - [x] Durable journal outbox with idempotent restart replay
 - [x] Ambiguous Binance 4xx outcome classification (`-1000/-1001/-1006/-1007`)
@@ -56,13 +57,20 @@ This checklist tracks the Testnet integration end to end:
 - [P] Implementation, safety fixes, and documentation are committed to
   `origin/main`.
 - [P] GitHub Actions (`fmt`, `clippy`, `test`) passed for every pushed change.
-- Latest verified remote commit `7dd302d00a158ea595a6be5fed4d7755351409b6`;
-  CI run `48447949585` completed successfully. Preceding commits
-  `87e054e` (dependency refresh), `07c88e8` (credential and builder-error fix),
-  and user-authored `ca53c09` (MIT license) are included in the verified tree.
+- Code verification commit `77c2589b591d745426191cc7c6877ed2fc4307b2`
+  (account-wide Testnet lock, retry classification tests, corrupt-state test,
+  fixture provenance test); CI run `48455223304` completed successfully.
+  Preceding verified commits: `8045cf8` (final audit close, CI `48448287274`),
+  `7dd302d` (CI `48447949585`), `87e054e` (dependency refresh), `07c88e8`
+  (credential and builder-error fix), and user-authored `ca53c09` (MIT license).
   Earlier verified commits: `53ffe00` (CI `46770146926`), `0383211`
   (CI `46742345871`), and `b43ab2e` (CI `46733833812`). The intermediate
   `17b8f36` commit failed CI and was corrected by `53ffe00`.
+- Final local verification on the code commit: 195 tests pass
+  (`cargo test --locked --workspace --all-targets`), formatting and Clippy
+  `-D warnings` pass, the release workspace builds, `cargo audit` reports no
+  vulnerabilities for the 173-crate graph, and an OSV `querybatch` over all 173
+  crates returns 0 hits.
 
 ## External verification still required
 
@@ -70,13 +78,15 @@ This checklist tracks the Testnet integration end to end:
   `doctor` failure (`Testnet request failed: builder error`, 13 passed / 2
   failed) is reproducible only when `BINANCE_TESTNET_API_KEY` contains an
   embedded control character. The client now rejects such a value by name
-  before building any request. The current shell has no Testnet variables set,
-  so the read-only account and open-order checks remain unverified with real
-  credentials. With a synthetic printable key, `doctor` passed configuration,
-  credential validation, endpoint, public metadata/ticker, and server-time
-  checks, and Binance answered HTTP 401 `-2014` for account and open orders.
-  Public Testnet connectivity was verified read-only: `doctor` reached
-  `exchangeInfo` and ticker endpoints for `ETH/USDT` and `BTC/USDT`.
+  before building any request. Process, User, and Machine environment scopes
+  were re-checked on 2026-12-10 and contain neither variable, so the read-only
+  account and open-order checks remain unverified with real credentials. With a
+  synthetic printable key, `doctor` passed configuration, credential
+  validation, endpoint, public metadata/ticker, and server-time checks, and
+  Binance answered HTTP 401 `-2014` for account and open orders. Public Testnet
+  connectivity was verified read-only again: the release `doctor` passed
+  `exchangeInfo`, filter, and ticker checks for `ETH/USDT` and `BTC/USDT`
+  (9 passed, 1 failed for missing credentials, 1 skipped; exit 1).
 - [!] Actual Testnet order lifecycle check: not run; no order authorization was
   granted. No Testnet orders have been submitted.
 - [!] Standalone Python–Rust parity harness: this checkout lacks the original
@@ -113,11 +123,18 @@ This checklist tracks the Testnet integration end to end:
   `-1000`, `-1001`, `-1006`, or `-1007` is treated as an unknown outcome. The
   process halts new entries and reconciles by client order ID instead of
   assuming rejection or resubmitting.
-- `run`, `reconcile`, and `resume` hold an exclusive advisory lock on
-  `state_dir/testnet.lock`. A second writer fails with a clear error instead of
-  racing on the state file. The lock is released when the process exits.
+- `run` and `reconcile` hold an exclusive advisory lock on
+  `state_dir/testnet.lock`, so a second writer fails with a clear error instead
+  of racing on the state file. Before that they take an account-wide advisory
+  lock keyed by a non-secret 128-bit API-key fingerprint in a per-user directory
+  outside every state directory (`%LOCALAPPDATA%\trading-engine-rs\account-locks`
+  on Windows). Two processes with different state directories but the same key
+  now fail closed. Both locks are released when the process exits, including
+  after a crash. Limits: different API keys for the same Binance account and
+  processes on different machines are not coordinated.
 - Signed `GET` requests retry a bounded number of transient failures and
   resynchronize on `-1021`; signed `POST` order requests are never retried
-  automatically. An ambiguous order is reconciled by client order ID.
+  automatically. Authentication and permanent API errors are not retried. An
+  ambiguous order is reconciled by client order ID.
 - `doctor` performs only read-only checks and never submits, cancels, or mutates
   an order.

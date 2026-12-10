@@ -11,7 +11,7 @@ The workspace contains the research libraries plus a separate Binance Spot Testn
 - `trading-engine-indicators`: EMA, RSI, true range, pandas-compatible ATR, and shifted Donchian channels.
 - `trading-engine-strategies`: long-only Donchian breakout, EMA crossover, and RSI mean-reversion signals.
 - `trading-engine-risk`: paper and backtest sizing helpers, equity calculation, initial stops, and daily loss/kill/pause entry gates.
-- `trading-engine-persistence`: JSON state, CSV journal, and known-secret redaction.
+- `trading-engine-persistence`: JSON state, CSV journal, durable outbox, and single-writer state/account locks.
 - `trading-engine-sim`: deterministic single-process simulated orchestration using caller-supplied completed candles and ticker prices.
 - `trading-engine-backtest`: single-symbol historical simulation with next-candle-open execution and performance metrics.
 - `trading-engine-binance`: public market data and authenticated Binance Spot Testnet API, exact symbol filter validation, and recoverable order lifecycle types.
@@ -22,7 +22,7 @@ The deterministic ETH 4-hour fixture is in `fixtures/`. Unit and fixture tests c
 
 ## Operating model and limitations
 
-Binance execution is restricted to Spot Testnet by a fixed API host and an explicit `--environment testnet` argument. The CLI supports long-only spot market orders; there is no production endpoint, futures, leverage, or shorting. A state-directory lock prevents two writers from using the same paths, but it is not account-level coordination. API credentials are read from `BINANCE_TESTNET_API_KEY` and `BINANCE_TESTNET_API_SECRET`; set them in the process environment and never put credentials in source control. The application does not auto-load `.env` files.
+Binance execution is restricted to Spot Testnet by a fixed API host and an explicit `--environment testnet` argument. The CLI supports long-only spot market orders; there is no production endpoint, futures, leverage, or shorting. A state-directory lock prevents two writers from using the same paths, and an account-wide lock keyed by a non-secret fingerprint of the API key prevents two `run`/`reconcile` processes with different state directories from trading the same Testnet key on one machine and user profile. The account lock does not coordinate different API keys for the same Binance account or processes on different machines. API credentials are read from `BINANCE_TESTNET_API_KEY` and `BINANCE_TESTNET_API_SECRET`; set them in the process environment and never put credentials in source control. The application does not auto-load `.env` files.
 
 The simulator evaluates each symbol's strategy on completed candle history and fills at the ticker price supplied for that step. It persists positions, balances, closed trades, and last-processed candle IDs, and writes deterministic journal timestamps from candle time. Pause and kill gates block new entries; they do not stop this engine or suppress a position's signal exit or stop-loss. Emergency process shutdown is an operator action and does not liquidate positions. On restart, the persisted last candle prevents replaying the same entry.
 

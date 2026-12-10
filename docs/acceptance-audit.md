@@ -42,7 +42,10 @@ claims were re-checked against the checked-out source, tests, and remote branch.
 - State replacement is atomic; journal appends are now committed through a
   durable outbox so a crash between state and journal writes can be replayed
   idempotently.
-- A per-state-directory advisory lock prevents two writers.
+- A per-state-directory advisory lock prevents two writers, and an account-wide
+  advisory lock keyed by a non-secret API-key fingerprint prevents two
+  `run`/`reconcile` processes with different state directories from trading the
+  same Testnet key on one machine and user profile.
 
 ## Existing test coverage at baseline
 
@@ -61,8 +64,9 @@ claims were re-checked against the checked-out source, tests, and remote branch.
 - No actual Testnet order may be submitted without explicit authorization.
 - Protective exits stop running while the process is offline.
 - Balanced dust below exchange filters blocks graceful `stop` completion.
-- A state directory lock is not account-level coordination; two state
-  directories can still act on one Testnet account.
+- The account lock cannot coordinate two different API keys for the same Binance
+  account, or processes on different machines. Operationally one key and one
+  machine should own an account while an execution loop runs.
 - The original Python repository and NumPy are not available locally, so the
   external parity harness cannot be rerun. Checked-in golden fixtures remain
   the parity evidence.
@@ -108,6 +112,16 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   deterministic trade counts; results are in `docs/performance.md`.
 - The state lock rejects equivalent path spellings of the same directory and
   allows independent state directories, which documents its exact scope.
+- The account lock rejects a second holder of the same non-secret identity across
+  different directories, treats equivalent path spellings as the same lock,
+  allows different identities and different directories independently, and
+  rejects non-alphanumeric identities so no path or credential can be injected
+  into the lock file name.
+- Account lock acquisition order is account lock first, then state-directory
+  lock, in both `run` and `reconcile`, which prevents inconsistent lock ordering.
+- The checked-in BTC fixture is validated against its provenance record: SHA-256
+  checksum, byte size, row count, boundary timestamps, monotonic timestamps, and
+  numeric/finite OHLCV fields.
 - Process-level CLI tests verify help/unknown-command exit codes, the mandatory
   `--environment testnet` selection, and that invalid configuration errors name
   the offending path.
@@ -130,6 +144,15 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   used, printed, or committed, and no order was submitted.
 - The current shell has no Testnet credentials set, so authenticated
   account/open-order verification with real credentials remains outstanding.
+- Second pass: `run`/`reconcile` now take an account-wide advisory lock keyed by
+  a non-secret API-key fingerprint before the state-directory lock. Tests cover
+  contention, release, path aliasing, independence, and identity validation.
+  This closes the different-`state_dir` concurrency gap for one machine and user
+  profile; different keys for one Binance account and different machines remain
+  uncoordinated.
+- A new regression test validates the committed BTC fixture against its
+  provenance record (SHA-256, byte size, row count, boundaries, ordering,
+  numeric fields).
 - `serde_json` was upgraded to 1.0.157 for RUSTSEC-2026-0649, -0650, and -0659;
   yanked `serde` 1.0.229 and `pin-project-lite` 0.2.18 were replaced. Both
   `cargo audit` and the independent OSV query report no advisories for the
@@ -137,11 +160,13 @@ claims were re-checked against the checked-out source, tests, and remote branch.
 
 ## Test count at the latest verification
 
-- 187 tests pass with `cargo test --locked --all-targets`.
+- 195 tests pass with `cargo test --locked --workspace --all-targets` (exit 0).
 - `cargo fmt --all -- --check` and
-  `cargo clippy --locked --all-targets --all-features -- -D warnings` pass.
+  `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
+  pass.
 - The workspace release build (`cargo build --locked --release --workspace`)
   succeeds.
+- CI run `48455223304` on code commit `77c2589`: success.
 
 ## Requires credentials or explicit authorization
 

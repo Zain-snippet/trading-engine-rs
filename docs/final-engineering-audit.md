@@ -55,7 +55,8 @@ unit tests, and refuse redirects. Credentials come only from
   orders.
 - Atomic JSON state replacement and a staged journal outbox with idempotent
   replay.
-- State-directory advisory lock and control files (`PAUSE`, `KILL`, `STOP`).
+- State-directory advisory lock, account-wide API-key lock, and control files
+  (`PAUSE`, `KILL`, `STOP`).
 - Read-only `doctor` acceptance command with exact-decimal balance validation.
 - Deterministic mocked HTTP and broker tests; checked-in Python-era golden
   fixtures for indicators, strategies, backtests, and boundary trades.
@@ -70,7 +71,10 @@ unit tests, and refuse redirects. Credentials come only from
    and backtest daily grouping.
 2. The single-writer lock is scoped to one state directory. Two processes using
    different state directories but the same Testnet account can both run
-   execution loops.
+   execution loops. **Resolved for one machine and user profile** by an
+   account-wide advisory lock keyed by a truncated SHA-256 fingerprint of the
+   API key, stored under the user's local data directory. Different API keys for
+   the same Binance account, and different machines, remain uncoordinated.
 3. Protective exits are process-polled market orders. No exchange-native stop
    order is placed, so downtime leaves a tracked position unprotected.
 4. Crash-consistency tests cover the main outbox path but not every interruption
@@ -83,8 +87,9 @@ unit tests, and refuse redirects. Credentials come only from
    installed, so the original implementation cannot currently be executed for
    fresh fixture generation.
 7. The CLI reports several states, but operator output does not clearly
-   distinguish process-polled protection from exchange-native protection, nor
-   does it expose the account-lock identity.
+   distinguish process-polled protection from exchange-native protection. The
+   account-lock identity is a non-secret fingerprint and is not printed; a lock
+   conflict names the lock file path.
 8. No production-readiness gap analysis existed.
 9. Benchmarks cover backtests but not indicator evaluation, candle processing,
    state serialization, journal replay, or startup recovery.
@@ -94,7 +99,7 @@ unit tests, and refuse redirects. Credentials come only from
 | Item | Kind | Impact | Planned disposition |
 |---|---|---|---|
 | Unmaintained `chrono` | Dependency advisory | No current memory-safety CVE, but no upstream fixes | Migrate to a maintained time library if behaviour can be preserved |
-| State-directory-only lock | Concurrency | Same account can run twice from two directories | Add account-scoped lock derived from a hash of the API key |
+| State-directory-only lock | Concurrency | Same account can run twice from two directories | **Resolved (local)** with an account-scoped lock derived from a hash of the API key |
 | Process-polled protection | Operational safety | Position unprotected while the process is down | Research exchange-native protection; implement only what can be proven safe |
 | Outbox interruption coverage | Persistence | Unknown gaps at rare crash points | Add fault-injection tests and fix reproducible issues |
 | Mock failure coverage | Verification | Some exchange failures unexercised | Extend deterministic failure injection |
@@ -193,16 +198,72 @@ advisories for the 173-crate locked graph.
 - CLI smoke: `--help`, `validate-config`, and `status` exit as documented.
 - CI run `48447949585`: success.
 
+### Second closing pass (2026-12-10): account-wide locking
+
+The first closing pass left account-level coordination undone. It was justified:
+two state directories point at the same Testnet key, each holds its own
+state-directory lock, and both loops can submit orders for one account.
+
+Implemented:
+
+- `TestnetCredentials::account_fingerprint` returns the first 16 bytes of
+  SHA-256 over the trimmed API key as lowercase hex. It is stable across runs,
+  differs per key, and contains no credential material. Trimming means
+  surrounding whitespace cannot produce a second identity for the same key.
+- `AccountLock` in `crates/persistence/src/lock.rs` is an advisory
+  `try_lock_exclusive` file lock plus an in-process registry, mirroring
+  `StateLock`. The lock file is `account-<fingerprint>.lock` in a per-user
+  directory outside every state directory
+  (`%LOCALAPPDATA%\trading-engine-rs\account-locks`, `$XDG_STATE_HOME` or
+  `$HOME/.local/state` elsewhere, temp directory as a last resort). Identities
+  must be non-empty ASCII alphanumeric, so a path or credential cannot be
+  injected into the file name.
+- `run` and `reconcile` now acquire the account lock before the state-directory
+  lock, so ordering is identical everywhere. Failures are
+  `PersistenceError::AccountLocked` or `InvalidLockIdentity`; the exit is
+  non-zero and no work proceeds.
+- Read-only `account`, `open-orders`, and `doctor` do not take the lock because
+  they never mutate state or submit orders.
+
+Regression tests: same-identity contention, release on drop and re-acquire,
+equivalent path spellings mapping to one lock, different identities and
+different directories independent, invalid identities rejected, and fingerprint
+stability/trimming/uniqueness/no-secret-content.
+
+Limits: different API keys for one Binance account and different machines are
+not coordinated. Files are also left in place after exit; they are empty and
+reused.
+
+### Verification performed in the second closing pass
+
+- `cargo test --locked --workspace --all-targets`: 195 tests pass (exit 0).
+- `cargo fmt --all -- --check`, Clippy `--workspace --all-targets --all-features
+  -- -D warnings`, and `cargo build --locked --release --workspace`: pass.
+- `cargo audit` (1,630 advisories, 173 crates): no vulnerabilities. Independent
+  OSV `querybatch` over all 173 locked crates: 0 hits.
+- Tracked-file secret scan: 85 files, 0 credential/private-key hits; no `.env`,
+  state, logs, or local `config.toml` tracked.
+- Release CLI (10,608,607 bytes): `--help`, `validate-config`, `status` exit 0;
+  `nonsense` exits 1; malformed config exits 1 and names the path.
+- Release `doctor --environment testnet config.toml` with no credentials: 9
+  passed, 1 failed (credentials missing), 1 skipped (authenticated checks), exit
+  1. Public `exchangeInfo`, filters, and ticker checks pass for `ETH/USDT` and
+  `BTC/USDT`; no order is submitted and no authenticated request is attempted.
+- Fixture provenance regression test added for the committed BTC CSV.
+- CI run `48455223304` on code commit `77c2589`: success (fmt, Clippy, tests).
+
 ### Remaining gaps after this pass
 
-1. Account-level execution coordination is still absent; the lock remains
-   scoped to one state directory.
+1. Account-level execution coordination covers one machine, one user profile,
+   and one API key. Different API keys for the same Binance account and
+   processes on different machines remain uncoordinated.
 2. Protective exits are still process-polled market orders; no exchange-native
    stop order is placed.
 3. Crash-consistency fault injection does not cover every interruption point,
    disk-full conditions, or permission failures.
 4. Fresh Python/Rust parity execution remains blocked; checked-in golden parity
-   tests pass.
+   tests pass and the committed BTC fixture is now checked against its
+   provenance record.
 5. Authenticated read-only acceptance and the real order lifecycle remain
    externally blocked as described above.
 
@@ -213,8 +274,8 @@ No production readiness is claimed.
 - [x] Baseline audit and status document (this file)
 - [x] Replace `chrono` with a maintained dependency without behaviour changes
   (`17b8f36`)
-- [ ] Account-level execution lock with tests and documentation: deferred; the
-  lock remains state-directory scoped
+- [x] Account-level execution lock with tests and documentation (account-wide
+  advisory lock keyed by a non-secret API-key fingerprint)
 - [x] Audit and harden persistence/crash consistency (`7f71d89`, journal outbox
   and lock tests)
 - [x] Audit order lifecycle, ambiguity handling, and reconciliation

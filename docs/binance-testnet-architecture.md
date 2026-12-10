@@ -23,6 +23,8 @@ Journal rows are staged in the same state outbox before the state save that reco
 
 The runtime loop is single-writer and deterministic per candle decision: completed market data → strategy → risk/entry controls → exchange validation → durable intent → Testnet submit/reconcile → actual fill accounting → state and journal. Stop checks and other protective exits are evaluated even while pause or kill blocks new entries. Pause/kill are entry gates; process shutdown stops polling and does not itself liquidate positions. No emergency liquidation rule is added.
 
+`run` and `reconcile` take an account-wide lock in addition to the state-directory lock. The identity is a truncated SHA-256 fingerprint of the API key, so the lock file and its name contain no credential material. Lock files live in a per-user directory outside every state directory (`%LOCALAPPDATA%\trading-engine-rs\account-locks` on Windows, `$XDG_STATE_HOME` or `$HOME/.local/state` elsewhere), which lets two configurations with different `state_dir` values coordinate. Acquisition order is always account lock, then state lock. The lock is advisory and released when the file handle closes, including after a crash. Limits: different API keys for the same Binance account and processes on different machines are not coordinated, so operationally one key and one machine should own an account while an execution loop runs.
+
 ## Milestone sequence
 
 1. This design and constraints.

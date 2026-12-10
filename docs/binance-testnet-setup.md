@@ -56,6 +56,13 @@ only prints completed candles. When credentials are absent, `doctor` reports the
 public checks as passing and skips the authenticated checks with an explicit
 `[SKIP]` line.
 
+`run` and `reconcile` take an account-wide lock derived from a non-secret
+fingerprint of the API key, stored outside every state directory
+(`%LOCALAPPDATA%\trading-engine-rs\account-locks` on Windows). A second process
+using the same key fails closed even with a different `state_dir`. Different API
+keys for the same Binance account and processes on different machines are not
+coordinated. Read-only `account` and `open-orders` do not take the lock.
+
 ## Starting and controlling the engine
 
 ```powershell
