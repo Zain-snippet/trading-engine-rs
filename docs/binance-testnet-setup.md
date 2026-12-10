@@ -22,6 +22,11 @@ Credentials are read only from these environment variables. The executable
 does not parse `.env` files. Keep credentials out of command history where
 possible and do not commit the local config, credentials, state, or logs.
 
+Surrounding whitespace is trimmed. The remaining value must be printable ASCII;
+an embedded line break, control character, or non-ASCII text is rejected by
+name before any request is built, because such a value cannot be sent in the
+`X-MBX-APIKEY` header. Credential values are never printed.
+
 ## Read-only inspection
 
 `doctor` runs the complete read-only acceptance checklist: configuration,

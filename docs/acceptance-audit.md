@@ -112,11 +112,36 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   `--environment testnet` selection, and that invalid configuration errors name
   the offending path.
 
-## Test count after this cycle
+## Verification on 2026-12-10
 
-- 183 tests pass with `cargo test --locked --all-targets`.
+- The authenticated `doctor` failure `Testnet request failed: builder error`
+  (13 passed, 2 failed) was reproduced with a synthetic API key containing an
+  embedded control character. `TestnetCredentials::new` now rejects
+  non-printable or non-ASCII values by environment-variable name, and
+  `TestnetError::RequestBuild` preserves the `reqwest` cause chain, is not
+  retried, and is never classified as an ambiguous order outcome. Regression
+  tests cover both paths, and `doctor` now fails with the specific variable
+  instead of two opaque account failures.
+- With a printable synthetic key, `doctor` passed configuration, credential
+  validation, endpoint allowlist, public `exchangeInfo`/filter/ticker checks for
+  `ETH/USDT` and `BTC/USDT`, local client construction, and server-time
+  synchronization; Binance then answered HTTP 401 `-2014` (`API-key format
+  invalid`) for the read-only account/open-order checks. No real credential was
+  used, printed, or committed, and no order was submitted.
+- The current shell has no Testnet credentials set, so authenticated
+  account/open-order verification with real credentials remains outstanding.
+- `serde_json` was upgraded to 1.0.157 for RUSTSEC-2026-0649, -0650, and -0659;
+  yanked `serde` 1.0.229 and `pin-project-lite` 0.2.18 were replaced. Both
+  `cargo audit` and the independent OSV query report no advisories for the
+  173-crate locked graph.
+
+## Test count at the latest verification
+
+- 187 tests pass with `cargo test --locked --all-targets`.
 - `cargo fmt --all -- --check` and
   `cargo clippy --locked --all-targets --all-features -- -D warnings` pass.
+- The workspace release build (`cargo build --locked --release --workspace`)
+  succeeds.
 
 ## Requires credentials or explicit authorization
 

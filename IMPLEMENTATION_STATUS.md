@@ -40,6 +40,9 @@ This checklist tracks the Testnet integration end to end:
 - [x] Durable journal outbox with idempotent restart replay
 - [x] Ambiguous Binance 4xx outcome classification (`-1000/-1001/-1006/-1007`)
 - [x] Terminal error redaction and CI checkout credential hardening
+- [x] Credential format validation and request-builder error diagnosis
+- [x] Dependency refresh for the December 2026 `serde_json` advisories and
+  yanked crates
 - [x] Baseline acceptance audit (`docs/acceptance-audit.md`)
 - [x] Security and secret-handling audit (`docs/security-audit.md`)
 - [x] Stable-Rust backtest benchmark and recorded results (`docs/performance.md`)
@@ -61,13 +64,19 @@ This checklist tracks the Testnet integration end to end:
 
 ## External verification still required
 
-- [!] Credentialed Spot Testnet connectivity and account check: Testnet API
-  credentials are absent from the current environment. Public Testnet
-  connectivity was verified read-only on 2026-11-30: `doctor` reached
-  `exchangeInfo` and ticker endpoints for `ETH/USDT` and `BTC/USDT`, and reported
-  the missing credentials as the only failed check.
-- [!] Actual Testnet order lifecycle check: not run because credentials are
-  absent. No Testnet orders have been submitted.
+- [!] Credentialed Spot Testnet connectivity and account check: the earlier
+  `doctor` failure (`Testnet request failed: builder error`, 13 passed / 2
+  failed) is reproducible only when `BINANCE_TESTNET_API_KEY` contains an
+  embedded control character. The client now rejects such a value by name
+  before building any request. The current shell has no Testnet variables set,
+  so the read-only account and open-order checks remain unverified with real
+  credentials. With a synthetic printable key, `doctor` passed configuration,
+  credential validation, endpoint, public metadata/ticker, and server-time
+  checks, and Binance answered HTTP 401 `-2014` for account and open orders.
+  Public Testnet connectivity was verified read-only: `doctor` reached
+  `exchangeInfo` and ticker endpoints for `ETH/USDT` and `BTC/USDT`.
+- [!] Actual Testnet order lifecycle check: not run; no order authorization was
+  granted. No Testnet orders have been submitted.
 - [!] Standalone Python–Rust parity harness: this checkout lacks the original
   Python reference repository and NumPy. Checked-in Rust golden parity tests
   are available and pass; the previously documented 76-configuration harness

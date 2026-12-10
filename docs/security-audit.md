@@ -1,6 +1,7 @@
 # Security audit
 
-Date: 2026-12-01
+Date: 2026-12-01; updated 2026-12-10 for credential validation and the December
+2026 advisory database.
 
 Scope: the `trading-engine` workspace at the commit that adds this document.
 The audit covers exchange endpoints, credential handling, request signing,
@@ -15,12 +16,14 @@ advisories, CI permissions, and repository secret hygiene.
   variable assignments, AWS-style keys, and private-key blocks. `.env`,
   `config.toml`, `state/`, `logs/`, `*.log`, `*.pem`, and `*.key` are not
   tracked; `.env` and `config.toml` are ignored.
-- Dependency advisory check with `cargo audit` 0.23.0 against 1,594 RustSec
-  advisories, scanning the complete locked graph. An independent OSV query was
-  run for the earlier graph; the final graph is rechecked before release.
+- Dependency advisory check with `cargo audit` 0.23.0 against the RustSec
+  database (1,630 advisories on 2026-12-10), scanning the complete locked graph,
+  plus an independent OSV query. The final graph is rechecked before release.
 - CI workflow review for permissions, credential persistence, and secret use.
 
-No credentialed request was made and no order was submitted during the audit.
+No request used real credentials during the audit. Diagnostics contacted only the
+read-only Spot Testnet endpoints, using synthetic values. No order was
+submitted.
 
 ## Findings and actions
 
@@ -61,6 +64,25 @@ The workflow still declares `permissions: contents: read` and now checks out
 with `persist-credentials: false`, so the job token is not left in the local Git
 configuration for later steps.
 
+### Fixed: malformed credentials caused an opaque request-builder error
+
+A credential value containing an embedded control character (for example a
+line break from a multi-line paste) or non-ASCII text cannot be placed in the
+`X-MBX-APIKEY` header. `reqwest` refused to build the request and the CLI
+reported only `Testnet request failed: builder error`, with guidance that
+blamed network connectivity. The cause chain, which explains the header-value
+failure, had been discarded.
+
+`TestnetCredentials::new` still trims surrounding whitespace, but now rejects
+any remaining non-printable or non-ASCII byte and names the offending
+environment variable. `TestnetError::RequestBuild` preserves the `reqwest`
+source chain, is classified as non-transient, is never retried, and is never
+treated as an ambiguous order outcome because no bytes reached the network.
+The CLI validates the same way before starting authenticated checks, so
+`doctor` fails with the specific variable instead of two opaque account
+failures. Regression tests cover credential rejection, the preserved builder
+cause, retry classification, and the CLI diagnostics.
+
 ### Resolved: `chrono` unmaintained advisory (RUSTSEC-2026-0543)
 
 Every `chrono` version is marked unmaintained. The project used it directly for
@@ -69,6 +91,18 @@ with the maintained `time` crate. UTC conversions, the fixture timestamp
 format, ISO date serialization, journal timestamps, daily risk-date boundaries,
 and backtest daily-equity grouping are preserved and covered by tests. A fresh
 `cargo audit` reports no advisories for the 173-crate locked graph.
+
+### Resolved: `serde_json` advisories (RUSTSEC-2026-0649/0650/0659)
+
+The advisory database of 2026-12-06 added three `serde_json` 1.0.154
+advisories: unvalidated `RawValue` deserialization from a map, stack exhaustion
+when parsing deeply nested untrusted input as `Value`, and a non-UTF-8 error
+message from a boolean map key. Exchange responses are untrusted input, so the
+stack-exhaustion issue is relevant even though the project does not use
+`RawValue`. `serde_json` was upgraded to 1.0.157. The same pass replaced the
+yanked `serde` 1.0.229 and `pin-project-lite` 0.2.18 with 1.0.230 and 0.2.19.
+`cargo audit` and an independent OSV query now report no advisories for the
+173-crate locked graph.
 
 ### Accepted: credentials live in process memory
 
@@ -92,6 +126,8 @@ server-side lease.
 | Exchange endpoint allowlist | Enforced in code, tested |
 | Redirect/key forwarding | Refused, tested |
 | Signed POST retry | Never retried; ambiguous outcomes reconciled by client ID |
+| Credential format | Non-printable/non-ASCII values rejected by name before any request |
+| Request-builder failures | Cause chain preserved; not retried; not ambiguous |
 | Credential logging | No `Debug`, explicit redaction before terminal output |
 | Locked dependency advisories | None reported by `cargo audit` for the final graph |
 | CI permissions | Read-only contents, no persisted checkout credentials |
