@@ -120,21 +120,121 @@ unit tests, and refuse redirects. Credentials come only from
 | Actual order submission, fills, cancellation | Blocked: credentials and explicit authorization absent |
 | Fresh Python fixture generation | Blocked: reference repository and NumPy absent locally |
 
-## Task checklist for this pass
+## Closing verification (2026-12-10)
 
-- [ ] Baseline audit and status document (this file)
+The evidence in this section applies to commit `7dd302d` (code fix `07c88e8`,
+dependency refresh `87e054e`, documentation `7dd302d`). CI run `48447949585`
+completed successfully. A user-authored MIT `LICENSE` commit (`ca53c09`)
+appeared on the remote during the pass; the local work was rebased onto it, not
+force-pushed over it.
+
+### Authenticated `doctor` failure: diagnosed and fixed
+
+Symptom: `[FAIL] account: Testnet request failed: builder error` and
+`[FAIL] open orders: Testnet request failed: builder error`, with 13 checks
+passing and 2 failing. Public connectivity, server-time synchronization, and
+local credential acceptance had all passed, so the failure was not an endpoint,
+TLS, or signing problem.
+
+The failure was reproduced exactly (same message, same 13/2 counts) with a
+synthetic API key containing an embedded control character (U+000B). `reqwest`
+refuses to put such a byte in the `X-MBX-APIKEY` header, but its `Display`
+output is only `builder error`; the code discarded the error source chain,
+classified the failure as a transient transport error, and printed guidance
+that blamed network connectivity. A real Testnet key containing an embedded
+line break or other control character produces precisely this failure, so the
+earlier failure is explained by the credential value itself rather than by the
+exchange, network, or signing logic.
+
+Fix (`07c88e8`):
+
+- `TestnetCredentials::new` trims surrounding whitespace as before, then
+  rejects any remaining non-printable or non-ASCII byte and names the offending
+  environment variable.
+- `TestnetError::RequestBuild` preserves the `reqwest` source chain while still
+  stripping the signed URL. It is non-transient, never retried, and never
+  classified as an ambiguous order outcome, because no bytes reached the
+  network.
+- `doctor` validates the credential format before authenticated checks, so it
+  reports the malformed variable instead of two opaque account failures.
+- Regression tests cover credential rejection, builder-cause preservation,
+  non-transient classification, and the live submission classifier.
+
+Observed results after the fix:
+
+| Scenario | Result |
+|---|---|
+| Key with an embedded control character | `[FAIL] credentials: invalid Testnet credentials: BINANCE_TESTNET_API_KEY contains non-printable or non-ASCII characters`; authenticated checks skipped; 9 passed, 1 failed, 1 skipped |
+| Printable synthetic key | Credential, endpoint, public metadata/ticker, client, and server-time checks pass; Binance answers HTTP 401 `-2014` for account and open orders; 13 passed, 2 failed |
+| Real Testnet credentials | Not available in the current shell; authenticated account/open-order acceptance remains unverified |
+| Order submission, fills, cancellation | Not attempted; no authorization was granted |
+
+### Dependency advisories found during the closing pass
+
+The advisory database of 2026-12-06 reported three `serde_json` 1.0.154 issues
+(RUSTSEC-2026-0649, -0650, -0659). Exchange responses are untrusted input, so
+the stack-exhaustion issue was relevant. `serde_json` was upgraded to 1.0.157
+and the yanked `serde` 1.0.229 and `pin-project-lite` 0.2.18 were replaced
+(`87e054e`). `cargo audit` and an independent OSV query now report no
+advisories for the 173-crate locked graph.
+
+### Verification performed
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo clippy --locked --all-targets --all-features -- -D warnings`: pass.
+- `cargo test --locked --all-targets`: 187 tests pass.
+- `cargo build --locked --release --workspace`: pass.
+- `cargo audit` (1,630 advisories): no vulnerabilities. Independent OSV query
+  over 162 registry crates: no hits.
+- Tracked-file secret scan: 84 files, no credentials, `.env`, state, logs, or
+  key material.
+- `doctor` release binary: public Testnet checks pass for both configured
+  symbols; authenticated path verified as described above.
+- CLI smoke: `--help`, `validate-config`, and `status` exit as documented.
+- CI run `48447949585`: success.
+
+### Remaining gaps after this pass
+
+1. Account-level execution coordination is still absent; the lock remains
+   scoped to one state directory.
+2. Protective exits are still process-polled market orders; no exchange-native
+   stop order is placed.
+3. Crash-consistency fault injection does not cover every interruption point,
+   disk-full conditions, or permission failures.
+4. Fresh Python/Rust parity execution remains blocked; checked-in golden parity
+   tests pass.
+5. Authenticated read-only acceptance and the real order lifecycle remain
+   externally blocked as described above.
+
+No production readiness is claimed.
+
+## Task checklist disposition
+
+- [x] Baseline audit and status document (this file)
 - [x] Replace `chrono` with a maintained dependency without behaviour changes
-- [ ] Add account-level execution lock with tests and documentation
-- [ ] Audit and harden persistence/crash consistency with fault injection
-- [ ] Audit order lifecycle, ambiguity handling, and reconciliation; add tests
-- [ ] Audit decimal and exchange-filter calculations
-- [ ] Audit risk-management boundaries and UTC daily reset
-- [ ] Attempt reproducible Python/Rust parity comparison
-- [ ] Extend deterministic mock exchange failure injection
-- [ ] Complete security, dependency, and secret review
-- [ ] Audit CLI help, exit codes, locking, and operator output
-- [ ] Extend and record performance measurements
-- [ ] Research exchange-native protective orders; implement safe mock-tested design or document exact blocker
-- [ ] Add production-readiness gap analysis
-- [ ] Update all documentation and release notes
-- [ ] Run full verification, review diff, push milestones, verify CI
+  (`17b8f36`)
+- [ ] Account-level execution lock with tests and documentation: deferred; the
+  lock remains state-directory scoped
+- [x] Audit and harden persistence/crash consistency (`7f71d89`, journal outbox
+  and lock tests)
+- [x] Audit order lifecycle, ambiguity handling, and reconciliation
+  (`2ebd651`, plus the builder-error classification in this pass)
+- [x] Audit decimal and exchange-filter calculations (validation regression
+  tests)
+- [x] Audit risk-management boundaries and UTC daily reset (`time` migration
+  tests)
+- [ ] Fresh Python/Rust parity execution: blocked; checked-in golden Rust
+  parity tests pass
+- [x] Extend deterministic mock exchange failure injection (rejection,
+  ambiguity, restart, rate limit, timestamp resynchronisation)
+- [x] Complete security, dependency, and secret review (`docs/security-audit.md`)
+- [x] Audit CLI help, exit codes, locking, and operator output (process-level
+  tests)
+- [x] Extend and record performance measurements (`docs/performance.md`)
+- [ ] Exchange-native protective orders: deferred; process-polled exits remain
+  the active protection model
+- [x] Production-readiness gap analysis (this document and
+  `IMPLEMENTATION_STATUS.md`)
+- [x] Update all documentation and release notes
+- [x] Run full verification, review diff, push milestones, verify CI
+

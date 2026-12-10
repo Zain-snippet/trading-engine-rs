@@ -56,11 +56,13 @@ This checklist tracks the Testnet integration end to end:
 - [P] Implementation, safety fixes, and documentation are committed to
   `origin/main`.
 - [P] GitHub Actions (`fmt`, `clippy`, `test`) passed for every pushed change.
-- Latest verified remote commit `b43ab2e3a9e292f28d542a3dcf0236a240ffedab`;
-  CI run `46733833812` completed successfully. Preceding commits
-  `5239b065051f6fcd55a50796524c4fcddd313fe0` (CI `46732340431`),
-  `2ebd65130aa2fa1fbc17831101fb76620256ada9` (CI `46732009397`), and
-  `7f71d891f0738c2597705e6e96dc4facdc6812e9` (CI `46724883249`) also passed.
+- Latest verified remote commit `7dd302d00a158ea595a6be5fed4d7755351409b6`;
+  CI run `48447949585` completed successfully. Preceding commits
+  `87e054e` (dependency refresh), `07c88e8` (credential and builder-error fix),
+  and user-authored `ca53c09` (MIT license) are included in the verified tree.
+  Earlier verified commits: `53ffe00` (CI `46770146926`), `0383211`
+  (CI `46742345871`), and `b43ab2e` (CI `46733833812`). The intermediate
+  `17b8f36` commit failed CI and was corrected by `53ffe00`.
 
 ## External verification still required
 
