@@ -57,16 +57,17 @@ This checklist tracks the Testnet integration end to end:
 - [P] Implementation, safety fixes, and documentation are committed to
   `origin/main`.
 - [P] GitHub Actions (`fmt`, `clippy`, `test`) passed for every pushed change.
-- Code verification commit `77c2589b591d745426191cc7c6877ed2fc4307b2`
-  (account-wide Testnet lock, retry classification tests, corrupt-state test,
-  fixture provenance test); CI run `48455223304` completed successfully.
-  Preceding verified commits: `8045cf8` (final audit close, CI `48448287274`),
-  `7dd302d` (CI `48447949585`), `87e054e` (dependency refresh), `07c88e8`
-  (credential and builder-error fix), and user-authored `ca53c09` (MIT license).
-  Earlier verified commits: `53ffe00` (CI `46770146926`), `0383211`
-  (CI `46742345871`), and `b43ab2e` (CI `46733833812`). The intermediate
-  `17b8f36` commit failed CI and was corrected by `53ffe00`.
-- Final local verification on the code commit: 195 tests pass
+- Code verification commit `8b4a05601baa91646c386c17dd6f5b9915bb00e4`
+  (journal header fail-closed/empty-journal repair, Unix directory fsync,
+  regression tests); CI run `48833033331` completed successfully. Preceding
+  verified commits: `9be860e` (docs, CI `48455421071`), `77c2589` (account-wide
+  Testnet lock, CI `48455223304`), `8045cf8` (final audit close, CI
+  `48448287274`), `7dd302d` (CI `48447949585`), `87e054e` (dependency refresh),
+  `07c88e8` (credential and builder-error fix), and user-authored `ca53c09`
+  (MIT license). Earlier verified commits: `53ffe00` (CI `46770146926`),
+  `0383211` (CI `46742345871`), and `b43ab2e` (CI `46733833812`). The
+  intermediate `17b8f36` commit failed CI and was corrected by `53ffe00`.
+- Final local verification on the code commit: 199 tests pass
   (`cargo test --locked --workspace --all-targets`), formatting and Clippy
   `-D warnings` pass, the release workspace builds, `cargo audit` reports no
   vulnerabilities for the 173-crate graph, and an OSV `querybatch` over all 173
@@ -112,10 +113,13 @@ This checklist tracks the Testnet integration end to end:
 - If a position is below market quantity or notional filters, it remains
   tracked and the CLI reports the blocked exit. No automatic liquidation or
   dust conversion is applied.
-- JSON state replacement is atomic, and journal rows are staged in the state
-  outbox before the same save, then appended and acknowledged. A crash at any
-  point loses no event and cannot duplicate one on replay. A corrupt journal
-  still fails closed at startup.
+- JSON state replacement is atomic (with a best-effort parent-directory sync on
+  Unix), and journal rows are staged in the state outbox before the same save,
+  then appended and acknowledged. A crash at any point loses no event and cannot
+  duplicate one on replay. A zero-length journal is repaired with a synced
+  header; a non-empty journal whose header is missing or differs from the
+  documented columns fails closed at startup instead of silently dropping the
+  first data row.
 - Both HTTP clients accept only the fixed Spot Testnet base (plus loopback in
   unit tests) and refuse redirects, so authenticated headers cannot be
   forwarded to another host.

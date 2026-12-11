@@ -252,6 +252,37 @@ reused.
 - Fixture provenance regression test added for the committed BTC CSV.
 - CI run `48455223304` on code commit `77c2589`: success (fmt, Clippy, tests).
 
+### Verification performed in the third closing pass
+
+A source audit of the persistence path found one narrow but real crash-consistency
+gap: a zero-length or headerless CSV journal was opened with
+`has_headers(true)`, so the first data row was consumed as the header. That
+silently dropped a row and, if the crash landed between the journal append and
+the outbox acknowledgement, could let replay append the same row a second time.
+
+- `Journal::open` repairs a zero-length file by appending and syncing the
+  documented header. A non-empty journal must match `JOURNAL_FIELDS` exactly;
+  missing, extra, or reordered columns are rejected rather than parsed.
+- `Journal::read_all` re-validates the header so an external rewrite after open
+  cannot change how rows are interpreted.
+- Non-Windows state replacement now performs a best-effort parent-directory
+  `sync_all` after `rename`, so the atomic replacement is durable on Unix where
+  the platform does not provide a write-through rename.
+- Four regression tests cover empty-file repair, headerless data, an unexpected
+  header, and a header changed after open.
+- `cargo test --locked --workspace --all-targets`: 199 tests pass (exit 0).
+- `cargo fmt --all -- --check`, Clippy `--workspace --all-targets --all-features
+  -- -D warnings`, and `cargo build --locked --release --workspace`: pass.
+- `cargo audit --json`: 0 vulnerabilities, 0 warnings, 173 dependencies, 1,641
+  advisories loaded. Independent OSV `querybatch`: 173 packages, 0 hits.
+- Tracked-file secret scan: 86 files, 0 credential/private-key hits; no `.env`,
+  state, logs, or local `config.toml` tracked.
+- Release CLI: `--help`, `validate-config`, `status` exit 0; unknown command and
+  malformed config exit 1. Release `doctor --environment testnet` with no
+  credentials: 9 passed, 1 failed (credentials missing), 1 skipped, exit 1;
+  public `exchangeInfo`, filters, and tickers pass for both configured symbols.
+- CI run `48833033331` on code commit `8b4a056`: success (fmt, Clippy, tests).
+
 ### Remaining gaps after this pass
 
 1. Account-level execution coordination covers one machine, one user profile,
@@ -278,6 +309,8 @@ No production readiness is claimed.
   advisory lock keyed by a non-secret API-key fingerprint)
 - [x] Audit and harden persistence/crash consistency (`7f71d89`, journal outbox
   and lock tests)
+- [x] Third pass: journal header fail-closed/empty-file repair, four regression
+  tests, and Unix parent-directory sync (`8b4a056`)
 - [x] Audit order lifecycle, ambiguity handling, and reconciliation
   (`2ebd651`, plus the builder-error classification in this pass)
 - [x] Audit decimal and exchange-filter calculations (validation regression

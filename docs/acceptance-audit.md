@@ -157,16 +157,20 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   yanked `serde` 1.0.229 and `pin-project-lite` 0.2.18 were replaced. Both
   `cargo audit` and the independent OSV query report no advisories for the
   173-crate locked graph.
+- Third pass: journal recovery now fails closed on a missing or mismatched
+  header and repairs an empty journal with a synced header, preserving outbox
+  replay idempotency. Non-Windows state replacement also syncs the parent
+  directory best-effort after rename. Four regression tests cover these paths.
 
 ## Test count at the latest verification
 
-- 195 tests pass with `cargo test --locked --workspace --all-targets` (exit 0).
+- 199 tests pass with `cargo test --locked --workspace --all-targets` (exit 0).
 - `cargo fmt --all -- --check` and
   `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
   pass.
 - The workspace release build (`cargo build --locked --release --workspace`)
   succeeds.
-- CI run `48455223304` on code commit `77c2589`: success.
+- CI run `48833033331` on code commit `8b4a056`: success.
 
 ## Requires credentials or explicit authorization
 
