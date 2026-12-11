@@ -136,6 +136,17 @@ impl JournalEntry {
     }
 }
 
+/// Returns true when a CSV header exactly matches the documented column
+/// layout. Extra, missing, or reordered columns are rejected so a corrupt or
+/// foreign file is never parsed as a valid journal.
+fn header_matches(headers: &csv::StringRecord) -> bool {
+    headers.len() == JOURNAL_FIELDS.len()
+        && headers
+            .iter()
+            .zip(JOURNAL_FIELDS.iter())
+            .all(|(found, expected)| found == *expected)
+}
+
 /// Append-only CSV trade journal matching `paperbot.journal.Journal`.
 /// Creates the file with a header row on first open.
 #[derive(Debug)]
@@ -144,16 +155,48 @@ pub struct Journal {
 }
 
 impl Journal {
-    /// Opens or creates the journal CSV. Writes the header if the file is new.
+    /// Opens or creates the journal CSV. Writes the header if the file is new or
+    /// was left empty by an interrupted header write.
+    ///
+    /// A non-empty journal must already carry the exact documented header. The
+    /// header is never inferred from the first data row: doing so would silently
+    /// drop a row and could make the restart outbox replay append it a second
+    /// time.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, PersistenceError> {
         let path = path.into();
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        if !path.exists() {
-            let mut writer = csv::Writer::from_path(&path)?;
+        let needs_header = match fs::metadata(&path) {
+            Ok(metadata) => metadata.len() == 0,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            Err(error) => return Err(error.into()),
+        };
+        if needs_header {
+            // Append instead of truncate: if another process wrote a byte
+            // between the metadata check and this open, existing data is never
+            // destroyed. The normal single-writer lock prevents that race.
+            let file = fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&path)?;
+            let mut writer = csv::WriterBuilder::new()
+                .has_headers(false)
+                .from_writer(file);
             writer.write_record(JOURNAL_FIELDS)?;
             writer.flush()?;
+            let file = writer
+                .into_inner()
+                .map_err(|error| PersistenceError::Io(error.into_error()))?;
+            file.sync_all()?;
+        } else {
+            let mut reader = csv::ReaderBuilder::new()
+                .has_headers(true)
+                .from_path(&path)?;
+            let headers = reader.headers()?;
+            if !header_matches(headers) {
+                return Err(PersistenceError::JournalHeader(path));
+            }
         }
         Ok(Self { path })
     }
@@ -193,6 +236,9 @@ impl Journal {
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(true)
             .from_path(&self.path)?;
+        if !header_matches(reader.headers()?) {
+            return Err(PersistenceError::JournalHeader(self.path.clone()));
+        }
         let mut entries = Vec::new();
         for result in reader.records() {
             let record = result?;
@@ -294,5 +340,80 @@ mod tests {
     fn journal_entry_has_expected_field_count() {
         let entry = JournalEntry::now("test");
         assert_eq!(entry.as_row().len(), JOURNAL_FIELDS.len());
+    }
+
+    #[test]
+    fn zero_length_journal_is_repaired_before_appending() {
+        let dir = test_dir("journal-empty");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("journal.csv");
+        fs::write(&path, b"").unwrap();
+
+        let journal = Journal::open(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("ts_utc,event,symbol,"));
+
+        journal
+            .write(&JournalEntry::now("fill").with_symbol("ETH/USDT"))
+            .unwrap();
+        let rows = journal.read_all().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].symbol, "ETH/USDT");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn headerless_journal_with_data_is_rejected_instead_of_dropping_a_row() {
+        let dir = test_dir("journal-no-header");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("journal.csv");
+
+        // Write a valid data row without the expected header, as an interrupted
+        // or foreign writer might.
+        let entry = JournalEntry::now("fill").with_symbol("ETH/USDT");
+        let owned = entry.as_row();
+        let row: Vec<&str> = owned
+            .iter()
+            .map(|cell| cell.as_deref().unwrap_or(""))
+            .collect();
+        let mut writer = csv::WriterBuilder::new()
+            .has_headers(false)
+            .from_path(&path)
+            .unwrap();
+        writer.write_record(&row).unwrap();
+        writer.flush().unwrap();
+        drop(writer);
+
+        let error = Journal::open(&path).unwrap_err();
+        assert!(matches!(error, PersistenceError::JournalHeader(_)));
+        // The rejected file is left untouched for operator recovery.
+        assert!(fs::read_to_string(&path).unwrap().contains("ETH/USDT"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unexpected_journal_header_is_rejected() {
+        let dir = test_dir("journal-bad-header");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("journal.csv");
+        fs::write(&path, "ts_utc,event\n").unwrap();
+
+        let error = Journal::open(&path).unwrap_err();
+        assert!(matches!(error, PersistenceError::JournalHeader(_)));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn read_all_rejects_a_header_that_changed_after_open() {
+        let dir = test_dir("journal-runtime-header");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("journal.csv");
+        let journal = Journal::open(&path).unwrap();
+
+        // Simulate an external truncation/rewrite between open and replay.
+        fs::write(&path, b"").unwrap();
+        let error = journal.read_all().unwrap_err();
+        assert!(matches!(error, PersistenceError::JournalHeader(_)));
+        let _ = fs::remove_dir_all(dir);
     }
 }

@@ -420,7 +420,20 @@ fn replace_file(source: &Path, destination: &Path) -> Result<(), PersistenceErro
 
 #[cfg(not(windows))]
 fn replace_file(source: &Path, destination: &Path) -> Result<(), PersistenceError> {
-    fs::rename(source, destination).map_err(Into::into)
+    fs::rename(source, destination)?;
+    // The rename is atomic but, on Unix, the new directory entry is not durable
+    // until the parent directory is synced. Do it best-effort: some filesystems
+    // do not support directory fsync, and a failure here must not turn an
+    // already-committed replacement into a reported error.
+    if let Some(parent) = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        if let Ok(directory) = fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

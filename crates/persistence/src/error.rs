@@ -16,6 +16,10 @@ pub enum PersistenceError {
     AccountLocked(std::path::PathBuf),
     /// The account lock identity was not a non-secret alphanumeric fingerprint.
     InvalidLockIdentity,
+    /// The CSV journal's header is missing or does not match the documented
+    /// column layout. Parsing it with `has_headers(true)` would silently drop
+    /// the first data row, so the journal is rejected instead.
+    JournalHeader(std::path::PathBuf),
 }
 
 impl From<std::io::Error> for PersistenceError {
@@ -54,6 +58,11 @@ impl fmt::Display for PersistenceError {
             ),
             Self::InvalidLockIdentity => f.write_str(
                 "account lock identity must be a non-empty ASCII alphanumeric fingerprint",
+            ),
+            Self::JournalHeader(path) => write!(
+                f,
+                "CSV journal has a missing or unexpected header ({}); move it aside or restore the documented column header before restarting",
+                path.display()
             ),
         }
     }
