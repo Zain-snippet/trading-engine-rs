@@ -67,9 +67,10 @@ claims were re-checked against the checked-out source, tests, and remote branch.
 - The account lock cannot coordinate two different API keys for the same Binance
   account, or processes on different machines. Operationally one key and one
   machine should own an account while an execution loop runs.
-- The original Python repository and NumPy are not available locally, so the
-  external parity harness cannot be rerun. Checked-in golden fixtures remain
-  the parity evidence.
+- The original Python reference and NumPy are not vendored in this repository;
+  the external parity harness requires cloning the public reference and
+  installing NumPy/pandas. A fresh run was completed successfully on 2026-12-12;
+  checked-in golden fixtures remain the offline parity evidence.
 - Credentials are held in ordinary process memory; memory zeroization is not
   implemented.
 - Deleting the CSV journal while the state file survives is not detected by the
@@ -161,15 +162,39 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   header and repairs an empty journal with a synced header, preserving outbox
   replay idempotency. Non-Windows state replacement also syncs the parent
   directory best-effort after rename. Four regression tests cover these paths.
+- Fourth pass (2026-12-12): a partial protective-exit fill now records an R
+  multiple against the risk of the filled quantity, not the whole position's
+  risk; a regression test covers the difference. `snapshot` was added as a
+  read-only JSON projection of persisted state for a future frontend, with a
+  versioned contract and a process-level test; it never contacts the exchange.
+- Fresh Python–Rust parity was completed against the public reference checkout
+  `c3eee178fc84004b67e5cf5f79041f8c2182a05e` with Python 3.12.10, NumPy 2.5.5,
+  and pandas 3.1.2: 76 cases, 6,505,008 scalar comparisons, 912 aggregate
+  metrics, 2,668 trades, 0 differences, maximum absolute difference
+  `1.36e-12`, maximum relative difference `2.99e-14`. Both frozen fixture
+  hashes were verified before the run. The earlier "reference and NumPy absent"
+  limitation is therefore resolved for this environment; the harness still
+  requires network access when rerun elsewhere.
 
 ## Test count at the latest verification
 
-- 199 tests pass with `cargo test --locked --workspace --all-targets` (exit 0).
+- 201 tests pass with `cargo test --locked --workspace --all-targets` (exit 0)
+  across 21 targets, including the partial-exit R regression and the read-only
+  `snapshot` process test.
 - `cargo fmt --all -- --check` and
   `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
   pass.
 - The workspace release build (`cargo build --locked --release --workspace`)
-  succeeds.
+  succeeds; the release binary is 10,728,007 bytes.
+- `cargo audit --json` reports 0 vulnerabilities and 0 warnings for 173 locked
+  dependencies against 1,641 advisories; an independent OSV query over all 173
+  packages returns 0 hits.
+- A tracked/new-file secret scan covered 87 files with 0 credential or
+  private-key hits; no `.env`, state, logs, or local `config.toml` is tracked.
+- Release CLI smoke: `--help`, `validate-config`, `status`, and `snapshot` exit
+  0; unknown command and missing config exit 1. `doctor --environment testnet`
+  with no credentials reports 9 passed, 1 failed (missing credentials), 1
+  skipped, exit 1, with public Testnet metadata and tickers passing read-only.
 - CI run `48833033331` on code commit `8b4a056`: success.
 
 ## Requires credentials or explicit authorization

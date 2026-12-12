@@ -17,3 +17,4 @@ trading-engine-live = { path = "../live" }
 trading-engine-persistence.workspace = true
 trading-engine-risk.workspace = true
 trading-engine-strategies.workspace = true
+serde_json.workspace = true

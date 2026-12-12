@@ -1190,6 +1190,7 @@ dependencies = [
 name = "trading-engine-cli"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "trading-engine-binance",
  "trading-engine-config",
  "trading-engine-core",

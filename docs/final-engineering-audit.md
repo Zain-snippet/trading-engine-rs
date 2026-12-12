@@ -103,7 +103,7 @@ unit tests, and refuse redirects. Credentials come only from
 | Process-polled protection | Operational safety | Position unprotected while the process is down | Research exchange-native protection; implement only what can be proven safe |
 | Outbox interruption coverage | Persistence | Unknown gaps at rare crash points | Add fault-injection tests and fix reproducible issues |
 | Mock failure coverage | Verification | Some exchange failures unexercised | Extend deterministic failure injection |
-| Python parity | Correctness evidence | Fresh cross-language comparison missing | Clone reference read-only and attempt a reproducible environment |
+| Python parity | Correctness evidence | Fresh cross-language comparison missing | **Resolved 2026-12-12**: 76 cases rerun, zero differences |
 | Release documentation | Operability | No gap analysis or release notes | Add both without claiming production readiness |
 
 ## Test coverage at baseline
@@ -123,7 +123,7 @@ unit tests, and refuse redirects. Credentials come only from
 | Public Spot Testnet connectivity | Previously verified read-only; re-checked when possible |
 | Authenticated account/open-order read | Blocked: credentials absent |
 | Actual order submission, fills, cancellation | Blocked: credentials and explicit authorization absent |
-| Fresh Python fixture generation | Blocked: reference repository and NumPy absent locally |
+| Fresh Python fixture generation | Completed 2026-12-12 against the public reference commit; requires network access to repeat |
 
 ## Closing verification (2026-12-10)
 
@@ -283,6 +283,58 @@ the outbox acknowledgement, could let replay append the same row a second time.
   public `exchangeInfo`, filters, and tickers pass for both configured symbols.
 - CI run `48833033331` on code commit `8b4a056`: success (fmt, Clippy, tests).
 
+### Fourth closing pass (2026-12-12): partial-exit R and fresh parity
+
+A re-audit of live fill accounting found one real but narrow defect. When a
+market exit filled in several exchange trades, each fill was booked as a closed
+trade whose R multiple divided that fill's PnL by the **whole remaining
+position's** `risk_quote`. The denominator was therefore too large for every
+fill before the last, understating the reported R. Python's paper model closes
+the entire position in one fill, so this path only occurs with real partial
+exchange fills.
+
+- The R denominator is now `filled_quantity * (entry_price - stop_price)`,
+  which equals the original `risk_quote` for a single full fill and attributes
+  only the risk actually realised by that fill. A regression test asserts the
+  partial-exit R equals `pnl / (0.25 * (entry - stop))` and differs from the
+  old whole-position result.
+- Added `trading-engine snapshot [config.toml]`: a read-only JSON projection of
+  persisted positions, closed-trade aggregates, risk bookkeeping, control-marker
+  presence, and durable exchange order/discrepancy state. It never contacts the
+  exchange and never writes state, journal rows, or control markers. Schema
+  version 1, field semantics, ordering, and versioning rules are documented in
+  `docs/frontend-integration-contract.md`. A process-level test verifies the
+  JSON shape and that paused state is reported without an environment flag.
+- Fresh Python/Rust parity was executed against the public reference checkout
+  `c3eee178fc84004b67e5cf5f79041f8c2182a05e` using Python 3.12.10, NumPy 2.5.5,
+  and pandas 3.1.2: 76 cases, 6,505,008 scalar comparisons, 912 aggregate
+  metric comparisons, 2,668 trade records, 0 cases with differences. Maximum
+  absolute difference `1.36424205265939e-12`, maximum relative difference
+  `2.98690208939638e-14`, with both frozen fixture hashes verified first. This
+  closes the earlier "cannot rerun parity" gap for this environment.
+
+Verification performed in the fourth closing pass:
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo clippy --locked --workspace --all-targets --all-features -- -D
+  warnings`: pass (exit 0).
+- `cargo test --locked --workspace --all-targets`: 201 tests pass across 21
+  targets (exit 0), including the new partial-exit and snapshot tests.
+- `cargo build --locked --release --workspace`: pass; release binary
+  `target/release/trading-engine.exe` is 10,728,007 bytes.
+- `cargo audit --json`: 0 vulnerabilities, 0 warnings, 173 locked dependencies,
+  1,641 advisories loaded. Independent OSV `querybatch`: 173 packages, 0 hits.
+- Tracked plus new documentation files: 87, 0 credential/private-key hits; no
+  `.env`, state, logs, or local `config.toml` tracked.
+- Release CLI smoke: `--help`, `validate-config`, `status`, and `snapshot` exit
+  0; an unknown command and a missing config exit 1. `snapshot` returned valid
+  JSON with `schema_version: 1` and an empty closed-trade summary with
+  `realized_pnl: 0.0`.
+- Release `doctor --environment testnet config.toml` with no credentials: 9
+  passed, 1 failed (credentials missing), 1 skipped, exit 1. Public
+  `exchangeInfo`, filter, and ticker checks passed read-only for `ETH/USDT` and
+  `BTC/USDT`; no order was submitted and no authenticated request was made.
+
 ### Remaining gaps after this pass
 
 1. Account-level execution coordination covers one machine, one user profile,
@@ -292,11 +344,13 @@ the outbox acknowledgement, could let replay append the same row a second time.
    stop order is placed.
 3. Crash-consistency fault injection does not cover every interruption point,
    disk-full conditions, or permission failures.
-4. Fresh Python/Rust parity execution remains blocked; checked-in golden parity
-   tests pass and the committed BTC fixture is now checked against its
-   provenance record.
+4. Fresh Python/Rust parity is reproducible but not self-contained: rerunning it
+   requires cloning the public reference repository and installing NumPy/pandas.
+   Offline golden parity tests remain the checked-in evidence.
 5. Authenticated read-only acceptance and the real order lifecycle remain
    externally blocked as described above.
+6. The frontend itself is intentionally not implemented; only a read-only local
+   integration contract and `snapshot` projection exist.
 
 No production readiness is claimed.
 
@@ -311,14 +365,16 @@ No production readiness is claimed.
   and lock tests)
 - [x] Third pass: journal header fail-closed/empty-file repair, four regression
   tests, and Unix parent-directory sync (`8b4a056`)
+- [x] Fourth pass: partial-exit R denominator fix, read-only `snapshot` and
+  frontend contract, fresh 76-case Python/Rust parity run with zero differences
 - [x] Audit order lifecycle, ambiguity handling, and reconciliation
   (`2ebd651`, plus the builder-error classification in this pass)
 - [x] Audit decimal and exchange-filter calculations (validation regression
   tests)
 - [x] Audit risk-management boundaries and UTC daily reset (`time` migration
   tests)
-- [ ] Fresh Python/Rust parity execution: blocked; checked-in golden Rust
-  parity tests pass
+- [x] Fresh Python/Rust parity execution: completed 2026-12-12, 76 cases, zero
+  differences; checked-in golden Rust parity tests also pass
 - [x] Extend deterministic mock exchange failure injection (rejection,
   ambiguity, restart, rate limit, timestamp resynchronisation)
 - [x] Complete security, dependency, and secret review (`docs/security-audit.md`)

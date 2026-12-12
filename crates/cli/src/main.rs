@@ -69,6 +69,7 @@ fn run() -> AnyResult<()> {
             );
         }
         "status" => show_status(config_path(&rest))?,
+        "snapshot" => show_snapshot(config_path(&rest))?,
         "doctor" | "acceptance" => {
             require_testnet(&rest)?;
             run_doctor(config_path(&rest))?;
@@ -398,6 +399,122 @@ fn show_status(path: PathBuf) -> AnyResult<()> {
             println!("untracked exchange order: {order}");
         }
     }
+    Ok(())
+}
+
+/// Read-only JSON projection of local state for a future frontend. This command
+/// never contacts the exchange and never mutates state, the journal, or control
+/// markers. Reading the atomically replaced state file cannot observe a partial
+/// write. Schema version 1 is documented in
+/// `docs/frontend-integration-contract.md`.
+fn show_snapshot(path: PathBuf) -> AnyResult<()> {
+    let config = read_config(&path)?;
+    let state_path = config.state_dir.join("testnet-state.json");
+    let store = StateStore::open(&state_path)?;
+    let state = &store.state;
+
+    let mut sorted_positions: Vec<_> = state.positions.iter().collect();
+    sorted_positions.sort_by(|left, right| left.0.cmp(right.0));
+    let positions: Vec<_> = sorted_positions
+        .into_iter()
+        .map(|(symbol, position)| {
+            serde_json::json!({
+                "symbol": symbol,
+                "quantity": position.qty,
+                "entry_price": position.entry,
+                "stop_price": position.stop,
+                "atr": position.atr,
+                "entry_time": position.entry_time,
+                "risk_quote": position.risk_quote,
+                "client_order_id": position.client_id,
+                "exchange_order_id": position.order_id,
+            })
+        })
+        .collect();
+
+    let realized_pnl = state
+        .closed
+        .iter()
+        .fold(0.0_f64, |total, trade| total + trade.pnl);
+    let win_count = state.closed.iter().filter(|trade| trade.pnl > 0.0).count();
+    let loss_count = state.closed.iter().filter(|trade| trade.pnl <= 0.0).count();
+
+    let mut sorted_orders: Vec<_> = state
+        .exchange
+        .as_ref()
+        .map(|exchange| exchange.orders.values().collect())
+        .unwrap_or_default();
+    sorted_orders.sort_by(|left, right| left.client_order_id.cmp(&right.client_order_id));
+    let orders: Vec<_> = sorted_orders
+        .into_iter()
+        .map(|order| {
+            serde_json::json!({
+                "client_order_id": order.client_order_id,
+                "symbol": order.symbol,
+                "side": order.side,
+                "status": order.status,
+                "requested_quantity": order.requested_qty,
+                "executed_quantity": order.executed_qty,
+                "cumulative_quote_quantity": order.cumulative_quote_qty,
+                "signal_candle": order.signal_candle,
+                "reason": order.reason,
+                "discrepancy": order.discrepancy,
+            })
+        })
+        .collect();
+    let discrepancies: Vec<_> = state
+        .exchange
+        .as_ref()
+        .map(|exchange| {
+            exchange
+                .discrepancies
+                .iter()
+                .map(|item| {
+                    serde_json::json!({
+                        "symbol": item.symbol,
+                        "local_quantity": item.local_quantity,
+                        "exchange_quantity": item.exchange_quantity,
+                        "reason": item.reason,
+                        "observed_at_ms": item.observed_at_ms,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let untracked_open_orders = state
+        .exchange
+        .as_ref()
+        .map(|exchange| exchange.untracked_open_orders.clone())
+        .unwrap_or_default();
+
+    let snapshot = serde_json::json!({
+        "schema_version": 1,
+        "environment": "spot_testnet",
+        "generated_at": trading_engine_core::now_rfc3339(),
+        "config_path": path.display().to_string(),
+        "state_path": state_path.display().to_string(),
+        "journal_path": config.log_dir.join("testnet-journal.csv").display().to_string(),
+        "halted": state.halted,
+        "controls": {
+            "paused": config.state_dir.join("PAUSE").exists(),
+            "killed": config.state_dir.join("KILL").exists(),
+            "stop_requested": config.state_dir.join("STOP").exists(),
+        },
+        "risk": serde_json::to_value(&state.risk)?,
+        "positions": positions,
+        "closed_trades": {
+            "count": state.closed.len(),
+            "realized_pnl": realized_pnl,
+            "wins": win_count,
+            "losses": loss_count,
+        },
+        "exchange": {
+            "orders": orders,
+            "discrepancies": discrepancies,
+            "untracked_open_orders": untracked_open_orders,
+        },
+    });
+    println!("{}", serde_json::to_string_pretty(&snapshot)?);
     Ok(())
 }
 
@@ -882,6 +999,7 @@ fn print_usage() {
     println!("trading-engine rules SYMBOL --environment testnet");
     println!("trading-engine candles SYMBOL --interval 1h|4h --environment testnet");
     println!("trading-engine run --environment testnet [config.toml]");
+    println!("trading-engine snapshot [config.toml]");
     println!("trading-engine status|pause|kill|stop|resume [config.toml]");
 }
 

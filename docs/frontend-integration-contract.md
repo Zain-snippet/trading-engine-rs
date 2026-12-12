@@ -1,0 +1,197 @@
+# Frontend integration contract (read-only, schema version 1)
+
+Date: 2026-12-12
+Status: implemented and locally verified; the frontend itself is intentionally
+deferred.
+
+This document defines how a future user interface may read this engine without
+coupling to private Rust types and without gaining any ability to place, cancel,
+or modify an exchange order. It is a local integration contract, not a remote
+API.
+
+## Boundaries
+
+- The engine exposes **no HTTP server**, socket, or network listener. A frontend
+  runs on the same machine and reads files or invokes the CLI.
+- The contract is **read-only**. There is no endpoint, command, or file that
+  submits, cancels, replaces, or amends an order. Order mutation remains an
+  operator action performed through `run`, subject to strategy, risk, and
+  exchange validation.
+- The snapshot command never contacts Binance. It reads only local state.
+- Binance access is still restricted to Spot Testnet by a fixed host and an
+  explicit `--environment testnet` flag on exchange-facing commands.
+- Credentials are never exposed. The snapshot contains no API key, secret,
+  signature, or authorization header, and the engine never prints them.
+- Paths in the snapshot are local filesystem paths. Treat them as
+  machine-specific and do not render them to untrusted users without review.
+
+## Primary data source: `snapshot`
+
+```bash
+trading-engine snapshot [config.toml]
+```
+
+- Writes **one JSON object** to stdout and exits `0` on success.
+- Requires no `--environment` flag and performs no exchange request.
+- Reads the atomically replaced `testnet-state.json`; a reader cannot observe a
+  partially written state file.
+- Fails with a non-zero exit code and a diagnostic on stderr if the config is
+  invalid, the state file is unreadable, or the state JSON is corrupt. A corrupt
+  state file is reported, never silently reset.
+- Output is deterministic in ordering: `positions` are sorted by symbol and
+  `exchange.orders` by `client_order_id`. Other arrays preserve their stored
+  order. Consumers must not depend on object key order.
+
+### Top-level fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | Contract version. Currently `1`. |
+| `environment` | string | Always `"spot_testnet"`. |
+| `generated_at` | string | RFC 3339 UTC time the snapshot was produced. |
+| `config_path` | string | Config file used for this snapshot. |
+| `state_path` | string | State file read by the engine. |
+| `journal_path` | string | CSV journal the engine appends to. |
+| `halted` | boolean | Persisted halt flag. `true` blocks new entries. |
+| `controls` | object | Presence of local control markers (see below). |
+| `risk` | object | Persisted daily risk bookkeeping (see below). |
+| `positions` | array | Open long positions, sorted by symbol. |
+| `closed_trades` | object | Aggregate realized results. |
+| `exchange` | object | Durable exchange order metadata and reconciliation state. |
+
+### `controls`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `paused` | boolean | `PAUSE` marker exists; new entries blocked, protective exits active. |
+| `killed` | boolean | `KILL` marker exists; entries blocked and halt persisted. |
+| `stop_requested` | boolean | `STOP` marker exists; graceful drain requested. |
+
+A marker file's contents are informational only. Presence is the signal.
+Control markers are created by `pause|kill|stop` and cleared by `resume`.
+
+### `risk`
+
+Mirrors the persisted `DailyRiskState`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `day` | string or null | Current UTC day, `YYYY-MM-DD`. |
+| `day_start_equity` | number or null | Equity recorded at the start of `day`. |
+| `paused_day` | string or null | Day on which the daily loss cap paused entries. |
+
+`risk` is bookkeeping, not a live equity quote. The frontend must not present it
+as a current balance.
+
+### `positions[]`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `symbol` | string | Configured symbol, e.g. `ETH/USDT`. |
+| `quantity` | number | Open base-asset quantity after fills and commissions. |
+| `entry_price` | number | Average entry price in the quote asset. |
+| `stop_price` | number | Initial stop used for risk sizing. |
+| `atr` | number | ATR at entry. |
+| `entry_time` | string | RFC 3339 UTC entry timestamp. |
+| `risk_quote` | number | Quote amount at risk for the open quantity. |
+| `client_order_id` | string | Entry client order ID; empty when unknown. |
+| `exchange_order_id` | string | Entry exchange order ID; empty when unknown. |
+
+Values are `f64` (via JSON numbers) for Python/pandas parity. A position whose
+quantity cannot satisfy exchange filters is intentionally retained and reported;
+the frontend must not imply it was liquidated.
+
+### `closed_trades`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `count` | integer | Number of closed trade records. |
+| `realized_pnl` | number | Sum of `pnl` across closed trades, quote asset. |
+| `wins` | integer | Closed trades with `pnl > 0`. |
+| `losses` | integer | Closed trades with `pnl <= 0` (break-even counts as a loss here). |
+
+These are aggregates over persisted records, not a statement of account equity.
+Fees paid in a third asset (for example BNB) are recorded in the journal but are
+not part of quote-denominated position accounting; see `README.md`.
+
+### `exchange`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `orders` | array | Durable order intents/orders, sorted by `client_order_id`. |
+| `discrepancies` | array | Latest exchange/local quantity mismatches. |
+| `untracked_open_orders` | array of strings | Exchange open orders with no active local intent. |
+
+`orders[]`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `client_order_id` | string | Deterministic client ID used for reconciliation. |
+| `symbol` | string | Symbol. |
+| `side` | string | `BUY` or `SELL` as the exchange records it. |
+| `status` | string | One of `prepared`, `submitting`, `unknown`, `new`, `partially_filled`, `filled`, `canceled`, `rejected`, `expired`, `expired_in_match`. |
+| `requested_quantity` | string | Exact requested base quantity (decimal text). |
+| `executed_quantity` | string | Exact executed base quantity (decimal text). |
+| `cumulative_quote_quantity` | string | Exact executed quote amount (decimal text). |
+| `signal_candle` | string or null | Candle open time in epoch milliseconds that produced the signal. |
+| `reason` | string or null | `entry`, `signal`, or `stop`. |
+| `discrepancy` | string or null | Human-readable reconciliation problem for this order. |
+
+Quantities are kept as strings to preserve exact exchange precision; parse them
+with a decimal type, not binary floating point, when comparing to filters.
+`prepared`, `submitting`, and `unknown` mean the outcome is unresolved; the
+engine blocks new entries until reconciliation resolves them.
+
+`discrepancies[]`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `symbol` | string | Symbol. |
+| `local_quantity` | string | Locally tracked base quantity (decimal text). |
+| `exchange_quantity` | string | Exchange-reported base quantity (decimal text). |
+| `reason` | string | Short machine-readable cause. |
+| `observed_at_ms` | integer | Observation time in epoch milliseconds. |
+
+`untracked_open_orders` lists exchange order IDs the engine did not create or
+cannot map to an intent. A non-empty list is an operator warning and halts new
+entries.
+
+## Secondary data source: CSV journal
+
+The journal is append-only history, not a source of truth for current state.
+
+- Path: `journal_path` from the snapshot (default `logs/testnet-journal.csv`).
+- Header, in exact order:
+
+```text
+ts_utc,event,symbol,side,qty,price,ref_price,stop,equity,pnl,r_multiple,order_id,client_id,details
+```
+
+- `event` values written by the engine include `fill` and `reconcile`.
+- A non-empty journal whose header is missing or differs fails closed at engine
+  startup; the engine will not reinterpret rows as data. A zero-length journal is
+  repaired with a synced header.
+- Journal rows are staged in the state outbox before the state save, then
+  appended and acknowledged. A crash cannot lose or duplicate a committed row.
+  A reader may therefore observe a state that is ahead of the journal until the
+  outbox drains; use `snapshot` for current state and the journal for history.
+
+## Versioning
+
+- `schema_version` is an integer that changes when a field is removed, renamed,
+  retyped, or changes meaning. Additive fields do not require a version bump;
+  readers must ignore unknown fields.
+- Consumers must handle `null` explicitly for every field documented as
+  nullable, and must treat unknown `status`/`event` strings as opaque labels.
+- This contract covers only local reads. It does not promise stable CLI help
+  text, log line formats, error message wording, or state-file internals.
+
+## Intentionally excluded
+
+- No order submission, cancellation, or amendment endpoint or command.
+- No production, futures, margin, leverage, borrowing, or short exposure.
+- No cross-machine coordination. Locks are local advisory locks only.
+- No exchange-native stop orders; protective exits are process-polled market
+  orders while the process runs.
+- No serving of balances fetched live from Binance. An authenticated live view
+  would require a separately reviewed, read-only design.

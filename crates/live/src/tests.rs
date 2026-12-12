@@ -486,6 +486,42 @@ fn partial_fills_increment_position_once_and_reconcile_later_fill() {
 }
 
 #[test]
+fn partial_exit_r_multiple_uses_only_the_filled_quantitys_risk() {
+    let (mut engine, dir) = engine(true);
+    engine
+        .step(
+            &symbol(),
+            &candles(1),
+            &context("2000", "1000", "0", false, false),
+        )
+        .unwrap();
+    let position = engine.state().positions["ETH/USDT"].clone();
+    assert!(position.qty > 0.25);
+    engine.broker.partial_next = true;
+    let result = engine
+        .step(
+            &symbol(),
+            &candles(2),
+            &context("1900", "0", &position.qty.to_string(), false, true),
+        )
+        .unwrap();
+    assert!(matches!(
+        result,
+        LiveStepResult::OrderSubmitted {
+            status: OrderStatus::PartiallyFilled,
+            ..
+        }
+    ));
+    let closed = &engine.state().closed[0];
+    let exit_risk = 0.25 * (position.entry - position.stop);
+    let r = closed.r.expect("partial exit must record an R multiple");
+    assert!((r - closed.pnl / exit_risk).abs() < 1e-12);
+    // The full-position denominator would have understated the R multiple.
+    assert!((r - closed.pnl / position.risk_quote).abs() > 1e-6);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn base_asset_buy_commission_reduces_received_quantity_without_double_counting_cost() {
     let (mut engine, _) = engine(true);
     engine.broker.commission = Some(("0.001".to_owned(), "ETH".to_owned()));

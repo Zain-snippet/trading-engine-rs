@@ -123,6 +123,16 @@ as an opaque identifier. Different API keys for the same Binance account and
 processes on different machines remain uncoordinated. Closing that fully needs a
 server-side lease, which is deliberately out of scope.
 
+### Accepted: `snapshot` exposes local filesystem paths
+
+`trading-engine snapshot` is a read-only projection of persisted state. It never
+reads credentials, never contacts the exchange, and never writes state, journal
+rows, or control markers. It does include the config, state, and journal paths so
+an operator can correlate the view with local files; those paths are
+machine-specific and should not be published. No credential, signature, header,
+or balance fetched live from Binance appears in the output. The contract is
+documented in `docs/frontend-integration-contract.md`.
+
 ## Residual risk summary
 
 | Area | Status |

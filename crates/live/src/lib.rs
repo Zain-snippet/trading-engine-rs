@@ -1230,6 +1230,11 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             let pnl = proceeds - consumed_qty * position.entry;
             let average_exit = proceeds / qty;
             let remaining = (position.qty - consumed_qty).max(0.0);
+            // A market exit may fill in several exchange trades. Attribute only
+            // the risk belonging to this filled quantity; using the whole
+            // position's risk would understate the R multiple for every partial
+            // fill before the last one.
+            let exit_risk_quote = consumed_qty * (position.entry - position.stop);
             self.store.state.closed.push(ClosedTradeRecord {
                 symbol: key.clone(),
                 entry_time: position.entry_time.clone(),
@@ -1238,7 +1243,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
                 exit: average_exit,
                 qty,
                 pnl,
-                r: (position.risk_quote > 0.0).then_some(pnl / position.risk_quote),
+                r: (exit_risk_quote > 0.0).then_some(pnl / exit_risk_quote),
                 reason: reason.unwrap_or("signal").to_owned(),
             });
             if remaining <= f64::EPSILON {

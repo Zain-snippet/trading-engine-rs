@@ -32,7 +32,7 @@ The Testnet loop writes order intent before submission and uses deterministic cl
 
 `pause` blocks new entries but keeps protective exits active. `kill` also blocks entries and persists the halted risk state; `resume` clears control markers and the persisted halt after reconciliation issues are resolved. `stop` requests a graceful drain: no new entries, continue protective exits, keep reconciling orders, then stop only after tracked positions and exchange orders are settled. These controls change engine behavior; they do not terminate or supervise the OS process. Closing the process directly leaves positions on Testnet and requires reconciliation on restart.
 
-See [`docs/binance-testnet-setup.md`](docs/binance-testnet-setup.md) for Windows setup and command examples. A starter configuration is provided in [`config.example.toml`](config.example.toml). Exchange commands require `--environment testnet`: `account`, `open-orders`, `reconcile`, `rules SYMBOL`, `candles SYMBOL`, and `run`. `run` can submit Spot Testnet market orders when strategy and risk conditions pass. The default config uses ETH/USDT and BTC/USDT, a 4-hour interval, and `state/` and `logs/` paths. Local controls are `status|pause|kill|stop|resume`.
+See [`docs/binance-testnet-setup.md`](docs/binance-testnet-setup.md) for Windows setup and command examples. A starter configuration is provided in [`config.example.toml`](config.example.toml). Exchange commands require `--environment testnet`: `account`, `open-orders`, `reconcile`, `rules SYMBOL`, `candles SYMBOL`, and `run`. `run` can submit Spot Testnet market orders when strategy and risk conditions pass. The default config uses ETH/USDT and BTC/USDT, a 4-hour interval, and `state/` and `logs/` paths. Local controls are `status|pause|kill|stop|resume`. `snapshot` prints a read-only JSON view of local state for a future frontend; it never contacts the exchange, and its fields and versioning rules are defined in [`docs/frontend-integration-contract.md`](docs/frontend-integration-contract.md).
 
 ## Behavioral parity constraints
 
@@ -77,4 +77,5 @@ GitHub Actions runs the same checks on pushes to `main` and pull requests.
 Acceptance, security, and performance evidence is recorded in
 [`docs/acceptance-audit.md`](docs/acceptance-audit.md),
 [`docs/security-audit.md`](docs/security-audit.md), and
-[`docs/performance.md`](docs/performance.md).
+[`docs/performance.md`](docs/performance.md). The read-only frontend contract is
+[`docs/frontend-integration-contract.md`](docs/frontend-integration-contract.md).

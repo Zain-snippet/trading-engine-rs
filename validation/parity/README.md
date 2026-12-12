@@ -37,6 +37,16 @@ BTC validation uses all 14 Donchian grid cases. ETH validation uses all 62 cases
 
 Absolute tolerance is `1e-9`; relative tolerance is `1e-10`. These were not loosened. Across 76 cases the harness compared more than 6.5 million indexed values, 912 aggregate metric values, and 2,668 trades; it reported zero mismatches. Maximum observed absolute difference was `1.3642420526593924e-12`; maximum observed relative difference was `2.986902089396384e-14`. Indicator warmups and boolean/string fields matched exactly. No discrepancy required a trading-logic fix.
 
+The harness was rerun end to end on 2026-12-12 against the public reference checkout
+`mafzalkalwardev/binance-trading-bot` at commit
+`c3eee178fc84004b67e5cf5f79041f8c2182a05e`, using Python 3.12.10 with NumPy 2.5.5
+and pandas 3.1.2 and the workspace at the then-current `main` tree. It again
+reported `case_count: 76`, `scalar_comparisons: 6505008`,
+`aggregate_metric_comparisons: 912`, `total_trade_records_compared: 2668`,
+`cases_with_differences: 0`, maximum absolute difference
+`1.36424205265939e-12`, and maximum relative difference `2.98690208939638e-14`.
+The fixtures passed their pinned SHA-256 checks before the comparison.
+
 Entry signal time and signal-based exit signal time are reported as the immediately preceding candle's open time, because the Python and Rust backtest models schedule close signals for the next candle open. Stop and final-close exits have no signal-exit timestamp. Cash balance is derived as equity minus marked position notional, as neither backtest result API exposes a separate balance series.
 
 ## Dataset provenance and known gaps
@@ -68,4 +78,4 @@ The harness verifies both frozen fixture hashes, obtains all parameter grids fro
 - Python long/short research runs are outside the Rust engine's long-only spot scope and were not compared.
 - Trailing-stop semantics, fee/slippage sizing, and strategy signals were compared for the exact original Python defaults and grid cases. Non-default execution `Config` values, other timeframes, and arbitrary parameter values were not included.
 - EMA crossover and RSI mean reversion both exist in Python and Rust; no Rust-only strategy was introduced in this validation milestone.
-- The external `compare.py` run could not be repeated in the current environment: the Python reference checkout and NumPy are absent. Checked-in Rust golden parity tests still pass. A new Rust regression test (`crates/backtest/tests/fixture_provenance.rs`) verifies the committed BTC CSV against its provenance record: SHA-256, byte size, row count, boundary timestamps, timestamp ordering, and finite numeric OHLCV fields. That proves fixture integrity, not fresh cross-language parity.
+- The fresh 2026-12-12 run used the public reference repository and a temporary Python virtual environment; it is reproducible from the commands above but requires network access to clone the reference and install NumPy/pandas. A new Rust regression test (`crates/backtest/tests/fixture_provenance.rs`) verifies the committed BTC CSV against its provenance record: SHA-256, byte size, row count, boundary timestamps, timestamp ordering, and finite numeric OHLCV fields. That proves fixture integrity in addition to, not instead of, the cross-language comparison.

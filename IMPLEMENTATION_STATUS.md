@@ -29,6 +29,8 @@ This checklist tracks the Testnet integration end to end:
 - [x] Pause and kill controls
 - [x] Daily risk limits
 - [x] CLI operations
+- [x] Read-only JSON `snapshot` command and frontend integration contract
+  (`docs/frontend-integration-contract.md`)
 - [x] CLI positional/option parsing and UTF-8 BOM tolerance
 - [x] Operator warning before stop/kill with tracked positions
 - [x] Run-loop retry after transient cycle errors
@@ -67,11 +69,14 @@ This checklist tracks the Testnet integration end to end:
   (MIT license). Earlier verified commits: `53ffe00` (CI `46770146926`),
   `0383211` (CI `46742345871`), and `b43ab2e` (CI `46733833812`). The
   intermediate `17b8f36` commit failed CI and was corrected by `53ffe00`.
-- Final local verification on the code commit: 199 tests pass
+- Final local verification on the code commit: 201 tests pass across 21 targets
   (`cargo test --locked --workspace --all-targets`), formatting and Clippy
-  `-D warnings` pass, the release workspace builds, `cargo audit` reports no
-  vulnerabilities for the 173-crate graph, and an OSV `querybatch` over all 173
-  crates returns 0 hits.
+  `-D warnings` pass, the release workspace builds (10,728,007-byte binary),
+  `cargo audit` reports no vulnerabilities or warnings for the 173-crate graph
+  against 1,641 advisories, an OSV `querybatch` over all 173 crates returns 0
+  hits, a 87-file tracked/new secret scan returns 0 hits, and the public
+  read-only `doctor` checks pass for both configured symbols (credentials still
+  absent, so authenticated checks remain skipped).
 
 ## External verification still required
 
@@ -90,10 +95,14 @@ This checklist tracks the Testnet integration end to end:
   (9 passed, 1 failed for missing credentials, 1 skipped; exit 1).
 - [!] Actual Testnet order lifecycle check: not run; no order authorization was
   granted. No Testnet orders have been submitted.
-- [!] Standalone Python–Rust parity harness: this checkout lacks the original
-  Python reference repository and NumPy. Checked-in Rust golden parity tests
-  are available and pass; the previously documented 76-configuration harness
-  results were not rerun during this integration.
+- [x] Standalone Python–Rust parity harness rerun on 2026-12-12 against the
+  public reference checkout at commit
+  `c3eee178fc84004b67e5cf5f79041f8c2182a05e` (Python 3.12.10, NumPy 2.5.5,
+  pandas 3.1.2): 76 cases, 6,505,008 scalar comparisons, 912 aggregate metric
+  comparisons, 2,668 trades, 0 cases with differences; maximum absolute
+  difference `1.36e-12`, maximum relative difference `2.99e-14`. The frozen
+  fixture hashes were verified first. Checked-in Rust golden parity tests also
+  pass and require no Python.
 
 ## Current safety notes
 

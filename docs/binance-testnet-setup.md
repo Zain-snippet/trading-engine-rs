@@ -91,7 +91,13 @@ cargo run --locked -p trading-engine-cli -- pause config.toml
 cargo run --locked -p trading-engine-cli -- kill config.toml
 cargo run --locked -p trading-engine-cli -- stop config.toml
 cargo run --locked -p trading-engine-cli -- status config.toml
+cargo run --locked -p trading-engine-cli -- snapshot config.toml
 ```
+
+`snapshot` prints a read-only JSON view of persisted state for a future
+frontend. It never contacts the exchange and never changes state, the journal,
+or control markers; its schema is documented in
+[`frontend-integration-contract.md`](frontend-integration-contract.md).
 
 `pause` and `kill` prevent new entries; existing signal exits and stop-losses
 remain active. Protective stops are evaluated by the running process and sent
