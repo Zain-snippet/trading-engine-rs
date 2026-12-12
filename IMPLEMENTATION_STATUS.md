@@ -59,16 +59,19 @@ This checklist tracks the Testnet integration end to end:
 - [P] Implementation, safety fixes, and documentation are committed to
   `origin/main`.
 - [P] GitHub Actions (`fmt`, `clippy`, `test`) passed for every pushed change.
-- Code verification commit `8b4a05601baa91646c386c17dd6f5b9915bb00e4`
-  (journal header fail-closed/empty-journal repair, Unix directory fsync,
-  regression tests); CI run `48833033331` completed successfully. Preceding
-  verified commits: `9be860e` (docs, CI `48455421071`), `77c2589` (account-wide
-  Testnet lock, CI `48455223304`), `8045cf8` (final audit close, CI
-  `48448287274`), `7dd302d` (CI `48447949585`), `87e054e` (dependency refresh),
-  `07c88e8` (credential and builder-error fix), and user-authored `ca53c09`
-  (MIT license). Earlier verified commits: `53ffe00` (CI `46770146926`),
-  `0383211` (CI `46742345871`), and `b43ab2e` (CI `46733833812`). The
-  intermediate `17b8f36` commit failed CI and was corrected by `53ffe00`.
+- Code verification commit `096fe66ed1aa2baff691deb6e7d79c62d5f0372d`
+  (partial-exit R denominator fix, read-only `snapshot` and frontend contract,
+  fresh 76-case Python/Rust parity evidence); CI run `48929354504` completed
+  successfully on that exact commit. Preceding verified commits: `df26f3b`
+  (docs, CI `48833533344`), `8b4a056` (journal header fail-closed/empty-journal
+  repair, Unix directory fsync, regression tests; CI `48833033331`), `9be860e`
+  (docs, CI `48455421071`), `77c2589` (account-wide Testnet lock, CI
+  `48455223304`), `8045cf8` (final audit close, CI `48448287274`), `7dd302d`
+  (CI `48447949585`), `87e054e` (dependency refresh), `07c88e8` (credential and
+  builder-error fix), and user-authored `ca53c09` (MIT license). Earlier
+  verified commits: `53ffe00` (CI `46770146926`), `0383211` (CI
+  `46742345871`), and `b43ab2e` (CI `46733833812`). The intermediate `17b8f36`
+  commit failed CI and was corrected by `53ffe00`.
 - Final local verification on the code commit: 201 tests pass across 21 targets
   (`cargo test --locked --workspace --all-targets`), formatting and Clippy
   `-D warnings` pass, the release workspace builds (10,728,007-byte binary),

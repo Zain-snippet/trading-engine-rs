@@ -196,6 +196,7 @@ claims were re-checked against the checked-out source, tests, and remote branch.
   with no credentials reports 9 passed, 1 failed (missing credentials), 1
   skipped, exit 1, with public Testnet metadata and tickers passing read-only.
 - CI run `48833033331` on code commit `8b4a056`: success.
+- CI run `48929354504` on code commit `096fe66`: success.
 
 ## Requires credentials or explicit authorization
 
