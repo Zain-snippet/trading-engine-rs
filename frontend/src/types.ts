@@ -37,16 +37,15 @@ export interface Fill {
 }
 
 export interface PersistedPosition {
-  qty: number;
-  entry: number;
-  stop: number;
+  symbol: string;
+  quantity: number;
+  entry_price: number;
+  stop_price: number;
   atr: number;
   entry_time: string;
-  candle: string;
-  entry_fee: number;
-  client_id: string;
-  order_id: string;
   risk_quote: number;
+  client_order_id: string;
+  exchange_order_id: string;
 }
 
 export interface ClosedTrade {

@@ -1,7 +1,8 @@
 import { useLocation } from 'react-router-dom';
 import { useState } from 'react';
-import { Activity, TrendingUp, Layers, Settings, HeartPulse, HardDrive, Play } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { Activity, TrendingUp, Layers, Settings, HeartPulse, HardDrive, Play } from 'lucide-react';
+import { useSnapshot } from '@/hooks/useSnapshot';
 
 const NAV = [
   { path: '/', label: 'Hero Overview', icon: Layers },
@@ -15,6 +16,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const sparkRef = useRef<HTMLCanvasElement>(null!);
+  const { snapshot } = useSnapshot();
+  const halted = snapshot?.halted ?? false;
+  const controls = snapshot?.controls ?? { paused: false, killed: false, stop_requested: false };
 
   useEffect(() => {
     let raf: number;
@@ -51,12 +55,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  const statusColor = halted || controls.killed ? 'text-obsidian-copper' : 'text-obsidian-cyan';
+  const statusText = halted ? 'HALTED' : controls.killed ? 'KILLED' : controls.paused ? 'PAUSED' : 'ONLINE';
+
   return (
     <div className="flex h-screen w-screen overflow-hidden text-obsidian-white selection:bg-obsidian-cyan selection:text-obsidian-surface">
       <nav className={`relative z-10 flex-col w-14 md:w-52 shrink-0 border-r border-obsidian-border bg-obsidian-surface/95 backdrop-blur transition-all duration-300 ${collapsed ? 'w-14' : 'w-52'}`}>
         <div className="flex items-center justify-between h-14 px-3 border-b border-obsidian-border">
           <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-obsidian-cyan animate-pulse" />
+            <div className={`w-2 h-2 rounded-full ${halted || controls.killed ? 'bg-obsidian-copper' : 'bg-obsidian-cyan'} animate-pulse`} />
             <span className={`font-sora text-xs font-bold tracking-wider ${collapsed ? 'hidden' : 'inline-block'} uppercase`}>rust core</span>
           </div>
           <button
@@ -64,11 +71,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             className="p-2 hover:bg-obsidian-border rounded transition"
             title="Collapse navigation"
           >
-            {collapsed ? (
-              <Settings size={20} />
-            ) : (
-              <Settings size={20} />
-            )}
+            <Settings size={20} />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
@@ -90,7 +93,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <div className="p-3 border-t border-obsidian-border space-y-2">
           <div className={`flex items-center justify-between px-2 py-2 rounded bg-obsidian-surface border border-obsidian-border/50`}>
             <span className="text-[10px] font-bold tracking-wider text-obsidian-white/50 uppercase">Status</span>
-            <span className="text-[10px] mono font-bold text-obsidian-cyan">ONLINE</span>
+            <span className={`text-[10px] mono font-bold ${statusColor}`}>{statusText}</span>
           </div>
           <canvas ref={sparkRef} className="w-full h-8 mt-1 opacity-60" />
         </div>
@@ -112,7 +115,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <option>SOL/USDT</option>
               </select>
             </div>
-            <button className="flex items-center gap-2 px-3 py-1.5 rounded bg-obsidian-cyan text-obsidian-surface text-xs font-bold hover:bg-obsidian-white/90 transition">
+            <button className="flex items-center gap-2 px-3 py-1.5 rounded bg-obsidian-copper text-obsidian-surface text-xs font-bold hover:bg-obsidian-white/90 transition opacity-70 cursor-not-allowed">
               <Play size={14} /> Launch Terminal
             </button>
           </div>

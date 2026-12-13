@@ -1,6 +1,30 @@
-import { Zap } from 'lucide-react';
+import { useSnapshot } from '@/hooks/useSnapshot';
+import { Zap, RefreshCw } from 'lucide-react';
 
 export default function Terminal() {
+  const { snapshot, loading, error } = useSnapshot();
+  const orders = snapshot?.exchange.orders ?? [];
+  const discrepancies = snapshot?.exchange.discrepancies ?? [];
+
+  if (loading) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center text-obsidian-white/50">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-obsidian-cyan mb-4" />
+        <p className="text-sm font-mono">Loading engine snapshot…</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="bento-card p-6 text-center">
+        <RefreshCw size={32} className="mx-auto mb-3 text-obsidian-copper" />
+        <h3 className="text-sm font-sora font-bold text-obsidian-white mb-1">Snapshot unavailable</h3>
+        <p className="text-xs text-obsidian-white/60 font-mono">{error}</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -44,9 +68,10 @@ export default function Terminal() {
                   <div className="text-sm font-mono text-obsidian-white/70">~0.01%</div>
                 </div>
               </div>
-              <button className="w-full flex items-center justify-center gap-2 py-2 rounded bg-obsidian-copper text-obsidian-surface font-bold text-sm hover:bg-obsidian-white/90 transition group">
+              <button className="w-full flex items-center justify-center gap-2 py-2 rounded bg-obsidian-copper text-obsidian-surface font-bold text-sm hover:bg-obsidian-white/90 transition group opacity-50 cursor-not-allowed">
                 <Zap size={14} className="group-hover:animate-pulse" /> SUBMIT ORDER
               </button>
+              <p className="text-[10px] text-obsidian-white/40 font-mono text-center mt-2">Order submission is operator-only via Rust CLI</p>
             </div>
           </div>
         </div>
@@ -62,40 +87,51 @@ export default function Terminal() {
         </div>
         <div className="lg:col-span-3 space-y-4">
           <div className="bento-card p-4">
-            <h3 className="text-sm font-sora font-bold mb-3 text-obsidian-white/80">Order Book Ladder</h3>
-            <div className="space-y-1 text-xs">
-              <div className="grid grid-cols-[1fr_40px_40px] gap-2 text-obsidian-white/50 border-b border-obsidian-border/30 pb-1">
-                <span>ASKS</span><span className="text-right mono">QTY</span><span className="text-right mono">PRICE</span>
+            <h3 className="text-sm font-sora font-bold mb-3 text-obsidian-white/80">Exchange Orders</h3>
+            {orders.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-obsidian-white/40 text-sm">
+                <p>No tracked orders</p>
               </div>
-              {[1,2,3,4,5].map(i => (
-                <div key={i} className="grid grid-cols-[1fr_40px_40px] gap-2 text-obsidian-white/70 hover:bg-obsidian-border/30 rounded px-1 py-0.5">
-                  <div className="w-full h-1 bg-obsidian-cyan/20 rounded" style={{width: `${20+i*10}%`}} />
-                  <span className="text-right mono text-obsidian-white/60">1.23</span>
-                  <span className="text-right mono text-obsidian-cyan">67,510</span>
-                </div>
-              ))}
-              <div className="h-2 my-2 bg-gradient-to-b from-obsidian-copper/30 to-obsidian-cyan/30 rounded" />
-              <div className="grid grid-cols-[1fr_40px_40px] gap-2 text-obsidian-white/50 border-t border-obsidian-border/30 pt-1">
-                <span>BIDS</span><span className="text-right mono">QTY</span><span className="text-right mono">PRICE</span>
+            ) : (
+              <div className="space-y-1 text-xs overflow-y-auto max-h-[calc(100%-4rem)]">
+                {orders.map((o) => (
+                  <div key={o.client_order_id} className="flex justify-between items-center p-1.5 rounded border border-obsidian-border/30 bg-obsidian-surface/30">
+                    <div className="flex flex-col">
+                      <div className="text-obsidian-white/70 font-mono">{o.client_order_id}</div>
+                      <div className="text-[10px] text-obsidian-white/50">{o.symbol}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className={`text-xs font-mono ${o.status === 'filled' ? 'text-obsidian-cyan' : o.status === 'rejected' || o.status === 'expired_in_match' ? 'text-obsidian-copper' : 'text-obsidian-white/70'}`}>
+                        {o.status}
+                      </div>
+                      <div className="text-[10px] text-obsidian-white/50 font-mono">{o.executed_quantity}/{o.requested_quantity}</div>
+                    </div>
+                  </div>
+                ))}
               </div>
-              {[1,2,3,4,5].map(i => (
-                <div key={`b${i}`} className="grid grid-cols-[1fr_40px_40px] gap-2 text-obsidian-white/70 hover:bg-obsidian-border/30 rounded px-1 py-0.5">
-                  <div className="w-full h-1 bg-obsidian-copper/20 rounded" style={{width: `${20+i*10}%`}} />
-                  <span className="text-right mono text-obsidian-white/60">2.45</span>
-                  <span className="text-right mono text-obsidian-copper">67,380</span>
-                </div>
-              ))}
-            </div>
+            )}
           </div>
+          {discrepancies.length > 0 && (
+            <div className="bento-card p-4 h-48 border border-obsidian-copper/50 bg-obsidian-copper/5">
+              <h3 className="text-xs font-sora font-bold text-obsidian-copper mb-2 uppercase tracking-wider">Reconciliation Discrepancies</h3>
+              <div className="space-y-1 text-xs font-mono text-obsidian-white/70">
+                {discrepancies.map((d) => (
+                  <div key={`${d.symbol}-${d.observed_at_ms}`} className="flex justify-between">
+                    <span>{d.symbol}</span>
+                    <span className="text-obsidian-copper">{d.reason}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="bento-card p-4 h-64">
             <h3 className="text-sm font-sora font-bold mb-3 text-obsidian-white/80">Trade Tape</h3>
-            <div className="space-y-1.5 text-xs font-mono">
-              {[1,2,3,4,5,6,7,8,9,10].map(i => (
-                <div key={i} className="flex justify-between text-obsidian-white/70">
-                  <span className="text-obsidian-white/50">14:32:15.123</span>
-                  <span className={`text-obsidian-${i%2?'copper':'cyan'}`}>BUY</span>
-                  <span className="text-right">67,420.50</span>
-                  <span className="text-right">0.045</span>
+            <div className="space-y-1.5 text-xs font-mono overflow-y-auto max-h-[calc(100%-4rem)]">
+              {orders.slice().reverse().map((o) => (
+                <div key={o.client_order_id} className="flex justify-between text-obsidian-white/70">
+                  <span className="text-obsidian-white/50">{o.signal_candle ? new Date(parseInt(o.signal_candle)).toLocaleTimeString() : '--:--:--'}</span>
+                  <span className={`text-obsidian-${o.side === 'BUY' ? 'cyan' : 'copper'}`}>{o.side}</span>
+                  <span className="text-right">${o.executed_quantity}</span>
                 </div>
               ))}
             </div>
