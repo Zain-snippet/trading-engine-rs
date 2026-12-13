@@ -26,3 +26,9 @@ testnet.lock
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Frontend dependencies
+/frontend/node_modules/
+
+# Stitch design reference (raw screenshots heavy; DESIGN.md tracked)
+.stitch-reference/screenshots/
