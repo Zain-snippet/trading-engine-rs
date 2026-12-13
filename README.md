@@ -74,6 +74,26 @@ cargo test --locked --all-targets
 
 GitHub Actions runs the same checks on pushes to `main` and pull requests.
 
+## Frontend
+
+The UI is a React + Tailwind + Vite dashboard consuming the Rust engine snapshot API:
+
+```bash
+cd frontend
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # Production build in /dist
+```
+
+Pages:
+- `/` — Hero overview landing page
+- `/terminal` — Live execution terminal
+- `/telemetry` — Rust core telemetry
+- `/strategy-lab` — Strategy & backtest lab with live snapshot data
+- `/portfolio` — Portfolio and atomic ledger
+
+The frontend polls `http://localhost:5173/snapshot.json` via the `useSnapshot` hook for real-time engine state (positions, controls, PnL, orders).
+
 Acceptance, security, and performance evidence is recorded in
 [`docs/acceptance-audit.md`](docs/acceptance-audit.md),
 [`docs/security-audit.md`](docs/security-audit.md), and
