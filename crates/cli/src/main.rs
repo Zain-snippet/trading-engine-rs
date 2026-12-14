@@ -180,6 +180,7 @@ fn run() -> AnyResult<()> {
             let config = read_config(&config_path(&rest))?;
             run_engine(config)?;
         }
+        "serve" => tokio::runtime::Runtime::new()?.block_on(serve_api(&rest))?,
         other => return Err(format!("unknown command: {other}").into()),
     }
     Ok(())
@@ -991,6 +992,37 @@ fn marked_equity(
     )?)
 }
 
+async fn serve_api(args: &[String]) -> AnyResult<()> {
+    let config_path = positional_args(args)
+        .first()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "config.toml".into());
+
+    let port = args
+        .windows(2)
+        .find(|pair| pair[0] == "--port")
+        .map(|pair| pair[1].as_str())
+        .or_else(|| args.iter().find_map(|arg| arg.strip_prefix("--port=")))
+        .unwrap_or("8080");
+
+    let config = read_config(&config_path)?;
+
+    std::env::set_var("STATE_DIR", config.state_dir.to_string_lossy().to_string());
+    std::env::set_var("LOG_DIR", config.log_dir.to_string_lossy().to_string());
+    std::env::set_var("CONFIG_PATH", config_path.to_string_lossy().to_string());
+    std::env::set_var("SERVER_PORT", port);
+
+    println!("Starting API server on port {}...", port);
+    println!("State directory: {}", config.state_dir.display());
+    println!("Log directory: {}", config.log_dir.display());
+    println!("Config: {}", config_path.display());
+
+    // Run the server's main function directly
+    trading_engine_server::run_server().await?;
+
+    Ok(())
+}
+
 fn print_usage() {
     println!("trading-engine validate-config [config.toml]");
     println!("trading-engine doctor --environment testnet [config.toml]");
@@ -1001,6 +1033,7 @@ fn print_usage() {
     println!("trading-engine run --environment testnet [config.toml]");
     println!("trading-engine snapshot [config.toml]");
     println!("trading-engine status|pause|kill|stop|resume [config.toml]");
+    println!("trading-engine serve [config.toml] [--port PORT]");
 }
 
 #[cfg(test)]

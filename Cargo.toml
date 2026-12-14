@@ -12,6 +12,7 @@ members = [
   "crates/binance",
   "crates/live",
   "crates/cli",
+  "crates/server",
 ]
 
 [workspace.package]
@@ -27,6 +28,14 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 sha2 = "0.10"
 hmac = "0.12"
 toml = "0.8"
+axum = { version = "0.7", features = ["ws", "json", "multipart"] }
+tokio = { version = "1", features = ["full", "macros"] }
+tower-http = { version = "0.5", features = ["cors", "trace", "fs"] }
+tracing = { version = "0.1", features = ["std"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+anyhow = "1.0"
+futures-util = "0.3"
 trading-engine-config = { path = "crates/config" }
 trading-engine-core = { path = "crates/core" }
 trading-engine-indicators = { path = "crates/indicators" }

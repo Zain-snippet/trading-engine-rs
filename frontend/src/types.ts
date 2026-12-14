@@ -77,6 +77,10 @@ export interface Snapshot {
     discrepancies: { symbol: string; local_quantity: string; exchange_quantity: string; reason: string; observed_at_ms: number }[];
     untracked_open_orders: string[];
   };
+  server: {
+    uptime_ms: number;
+    protective_mode: string;
+  };
 }
 
 export interface PriceLevel {
