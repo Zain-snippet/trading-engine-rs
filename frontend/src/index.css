@@ -4,20 +4,19 @@
 
 @layer base {
   :root {
-    /* Dark (obsidian) palette, as space-separated RGB channels. */
-    --obsidian-black: 8 9 11;
-    --obsidian-surface: 14 16 19;
-    --obsidian-container: 21 24 30;
-    --obsidian-border: 38 43 54;
+    /* Dark (obsidian) palette – warm surface, strong contrast, legible text.
+       All tokens are RGB so Tailwind `rgb(var(--token) / <alpha>)` works everywhere. */
+    --obsidian-black: 12 13 15;
+    --obsidian-surface: 18 20 24;
+    --obsidian-container: 24 28 34;
+    --obsidian-border: 42 48 58;
     --obsidian-white: 243 244 246;
-    /* Accents are tokens too: on paper the same hue must be dark enough to
-       stay legible as text, and every accent is used for text somewhere. */
     --obsidian-copper: 245 158 11;
     --obsidian-cyan: 6 182 212;
     color-scheme: dark;
   }
   html.light {
-    /* Light (paper) palette. */
+    /* Light (paper) palette – clean, high‑contrast, easy on the eyes. */
     --obsidian-black: 236 240 245;
     --obsidian-surface: 248 250 252;
     --obsidian-container: 255 255 255;
