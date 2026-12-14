@@ -226,13 +226,16 @@ export default function Terminal() {
     return <PageSkeleton />;
   }
 
-  const statusText = controls.killed
+  // Control flags say nothing about whether an engine host exists: with no
+  // hold at all this reports the absence of a hold, and the lifecycle pill next
+  // to it carries the server's own verdict.
+  const controlsText = controls.killed
     ? 'KILLED'
     : controls.paused
       ? 'PAUSED'
       : controls.stop_requested
         ? 'STOPPING'
-        : 'RUNNING';
+        : 'NO OPERATOR HOLD';
 
   return (
     <div className="space-y-4">
@@ -251,10 +254,10 @@ export default function Terminal() {
                 ? 'border-red-500/50 text-danger'
                 : controls.paused || controls.stop_requested
                   ? 'border-obsidian-copper/50 text-obsidian-copper'
-                  : 'border-obsidian-cyan/50 text-obsidian-cyan',
+                  : 'border-obsidian-border text-obsidian-white/65',
             )}
           >
-            <Zap size={10} /> {statusText}
+            <Zap size={10} /> {controlsText}
           </span>
           <span className="pill border-obsidian-border text-obsidian-white/65">{lifecycle}</span>
           <span className="pill border-obsidian-border text-obsidian-white/65">{monitoringSource}</span>
