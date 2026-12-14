@@ -4,18 +4,20 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use trading_engine_binance::{BinanceTrade, Decimal, ExchangeSymbol, OrderStatus, OrderValidator};
+use trading_engine_binance::{
+    AssetBalance, BinanceTrade, Decimal, ExchangeSymbol, OrderStatus, OrderValidator,
+};
 use trading_engine_config::BotConfig;
 use trading_engine_core::{Candle, Money, Side, SymbolId, Timestamp};
 use trading_engine_persistence::{
-    Journal, JournalEntry, PersistedExchangeOrder, PersistedOrderStatus, PersistedPosition,
-    StateStore,
+    ExchangeState, Journal, JournalEntry, PersistedExchangeOrder, PersistedOrderStatus,
+    PersistedPosition, StateStore,
 };
 use trading_engine_strategies::{Strategy, StrategyBar, StrategyError};
 
 use crate::{
-    LiveStepResult, RiskContext, RuntimeEnvironment, SpotTestnetExecution, SubmitFailure,
-    TestnetEngine,
+    LiveStepResult, ManualExecution, ManualOrderError, ManualOrderRequest, RiskContext,
+    RuntimeEnvironment, SpotTestnetExecution, SubmitFailure, TestnetEngine,
 };
 
 struct FixedStrategy {
@@ -56,12 +58,13 @@ struct FakeBroker {
     partial_next: bool,
     reject_next: Option<String>,
     commission: Option<(String, String)>,
+    balances: Vec<AssetBalance>,
 }
 
 impl SpotTestnetExecution for FakeBroker {
     fn account(&mut self) -> Result<trading_engine_binance::AccountInfo, String> {
         Ok(trading_engine_binance::AccountInfo {
-            balances: Vec::new(),
+            balances: self.balances.clone(),
             can_trade: true,
         })
     }
@@ -262,7 +265,7 @@ fn engine(enter: bool) -> (TestnetEngine<FakeBroker>, std::path::PathBuf) {
     let config = test_config();
     let strategies = HashMap::from([(
         symbol(),
-        Box::new(FixedStrategy { enter, exit: false }) as Box<dyn Strategy>,
+        Box::new(FixedStrategy { enter, exit: false }) as Box<dyn Strategy + Send>,
     )]);
     let store = StateStore::open(dir.join("state.json")).unwrap();
     let journal = Journal::open(dir.join("journal.csv")).unwrap();
@@ -604,14 +607,14 @@ fn engine_tracks_independent_positions_for_multiple_symbols() {
             Box::new(FixedStrategy {
                 enter: true,
                 exit: false,
-            }) as Box<dyn Strategy>,
+            }) as Box<dyn Strategy + Send>,
         ),
         (
             btc.clone(),
             Box::new(FixedStrategy {
                 enter: true,
                 exit: false,
-            }) as Box<dyn Strategy>,
+            }) as Box<dyn Strategy + Send>,
         ),
     ]);
     let store = StateStore::open(dir.join("state.json")).unwrap();
@@ -728,7 +731,7 @@ fn restart_queries_ambiguous_client_id_restores_actual_fill_and_records_balance_
         Box::new(FixedStrategy {
             enter: true,
             exit: false,
-        }) as Box<dyn Strategy>,
+        }) as Box<dyn Strategy + Send>,
     )]);
     let store = StateStore::open(dir.join("state.json")).unwrap();
     let journal = Journal::open(dir.join("journal.csv")).unwrap();
@@ -852,7 +855,7 @@ fn restart_recovers_terminal_order_when_status_was_saved_before_fills() {
         Box::new(FixedStrategy {
             enter: true,
             exit: false,
-        }) as Box<dyn Strategy>,
+        }) as Box<dyn Strategy + Send>,
     )]);
     let store = StateStore::open(state_path).unwrap();
     let journal = Journal::open(dir.join("journal.csv")).unwrap();
@@ -920,7 +923,7 @@ fn restart_closes_prepared_intent_without_posting_and_prevents_signal_replay() {
         Box::new(FixedStrategy {
             enter: true,
             exit: false,
-        }) as Box<dyn Strategy>,
+        }) as Box<dyn Strategy + Send>,
     )]);
     let store = StateStore::open(dir.join("state.json")).unwrap();
     let journal = Journal::open(dir.join("journal.csv")).unwrap();
@@ -1044,7 +1047,7 @@ fn corrupt_journal_fails_closed_before_trading_starts() {
         Box::new(FixedStrategy {
             enter: true,
             exit: false,
-        }) as Box<dyn Strategy>,
+        }) as Box<dyn Strategy + Send>,
     )]);
     let result = TestnetEngine::open(
         RuntimeEnvironment::SpotTestnet,
@@ -1096,7 +1099,7 @@ fn restart_drains_journal_outbox_idempotently() {
         Box::new(FixedStrategy {
             enter: true,
             exit: false,
-        }) as Box<dyn Strategy>,
+        }) as Box<dyn Strategy + Send>,
     )]);
     let restarted = TestnetEngine::open(
         RuntimeEnvironment::SpotTestnet,
@@ -1123,7 +1126,7 @@ fn restart_drains_journal_outbox_idempotently() {
         Box::new(FixedStrategy {
             enter: true,
             exit: false,
-        }) as Box<dyn Strategy>,
+        }) as Box<dyn Strategy + Send>,
     )]);
     let _restarted = TestnetEngine::open(
         RuntimeEnvironment::SpotTestnet,
@@ -1139,4 +1142,164 @@ fn restart_drains_journal_outbox_idempotently() {
     let rows = journal.read_all().unwrap();
     assert_eq!(rows.iter().filter(|row| row == &&entry_a).count(), 1);
     assert_eq!(rows.iter().filter(|row| row == &&entry_b).count(), 1);
+}
+
+fn usdt_balances() -> Vec<AssetBalance> {
+    vec![AssetBalance {
+        asset: "USDT".to_owned(),
+        free: "10000".to_owned(),
+        locked: "0".to_owned(),
+    }]
+}
+
+#[test]
+fn manual_market_buy_runs_real_validation_and_submits_through_the_broker() {
+    let (mut engine, _) = engine(true);
+    engine.broker.balances = usdt_balances();
+    let report = engine
+        .place_market(ManualOrderRequest {
+            symbol: symbol(),
+            side: Side::Buy,
+            quantity: Decimal::parse("0.5").unwrap(),
+            reference_price: Decimal::parse("2000").unwrap(),
+            atr: Some(10.0),
+            client_order_id: Some("manual-buy-1".to_owned()),
+        })
+        .unwrap();
+    assert_eq!(report.client_order_id, "manual-buy-1");
+    assert_eq!(report.status, "filled");
+    assert_eq!(report.executed_qty, "0.5");
+    // The order went through the engine's real submission path.
+    assert_eq!(engine.broker.submissions.len(), 1);
+    assert_eq!(engine.broker.submissions[0].0, Side::Buy);
+    assert!(engine.state().positions.contains_key("ETH/USDT"));
+}
+
+#[test]
+fn manual_market_order_without_balance_is_a_local_validation_error() {
+    let (mut engine, _) = engine(true);
+    // No balances reported, so the free-quote check must refuse the buy before
+    // any submission happens.
+    let error = engine
+        .place_market(ManualOrderRequest {
+            symbol: symbol(),
+            side: Side::Buy,
+            quantity: Decimal::parse("0.5").unwrap(),
+            reference_price: Decimal::parse("2000").unwrap(),
+            atr: Some(10.0),
+            client_order_id: None,
+        })
+        .unwrap_err();
+    assert!(matches!(error, ManualOrderError::Validation(_)), "{error:?}");
+    assert!(engine.broker.submissions.is_empty());
+}
+
+#[test]
+fn manual_order_generates_a_deterministic_client_id_when_absent() {
+    let (mut engine, _) = engine(true);
+    engine.broker.balances = usdt_balances();
+    let report = engine
+        .place_market(ManualOrderRequest {
+            symbol: symbol(),
+            side: Side::Buy,
+            quantity: Decimal::parse("0.5").unwrap(),
+            reference_price: Decimal::parse("2000").unwrap(),
+            atr: Some(10.0),
+            client_order_id: None,
+        })
+        .unwrap();
+    assert!(
+        report.client_order_id.starts_with("teETHUSDTB"),
+        "unexpected client id {}",
+        report.client_order_id
+    );
+}
+
+#[test]
+fn manual_cancel_targets_a_tracked_open_order_through_the_broker() {
+    let (mut engine, _) = engine(true);
+    let mut exchange = ExchangeState::default();
+    exchange.orders.insert(
+        "manual-open-1".to_owned(),
+        PersistedExchangeOrder {
+            symbol: "ETH/USDT".to_owned(),
+            side: "BUY".to_owned(),
+            client_order_id: "manual-open-1".to_owned(),
+            requested_qty: "0.5".to_owned(),
+            status: PersistedOrderStatus::New,
+            exchange_order_id: Some("42".to_owned()),
+            executed_qty: "0".to_owned(),
+            cumulative_quote_qty: "0".to_owned(),
+            fills: Default::default(),
+            signal_candle: None,
+            atr: None,
+            stop_price: None,
+            reason: Some("manual".to_owned()),
+            created_at_ms: 0,
+            last_reconciled_at_ms: None,
+            discrepancy: None,
+        },
+    );
+    engine.store.state.exchange = Some(exchange);
+    let canceled: trading_engine_binance::OrderResponse = serde_json::from_value(
+        serde_json::json!({
+            "symbol":"ETHUSDT", "orderId":42, "clientOrderId":"manual-open-1",
+            "status":"CANCELED", "executedQty":"0", "cummulativeQuoteQty":"0", "fills":[]
+        }),
+    )
+    .unwrap();
+    engine
+        .broker
+        .responses
+        .insert("manual-open-1".to_owned(), canceled);
+
+    let report = engine.cancel("manual-open-1").unwrap();
+    assert_eq!(report.status, "canceled");
+    assert_eq!(
+        engine
+            .state()
+            .exchange
+            .as_ref()
+            .unwrap()
+            .orders["manual-open-1"]
+            .status,
+        PersistedOrderStatus::Canceled
+    );
+}
+
+#[test]
+fn manual_cancel_of_an_unknown_order_is_reported_as_not_found() {
+    let (mut engine, _) = engine(true);
+    let error = engine.cancel("does-not-exist").unwrap_err();
+    assert!(matches!(error, ManualOrderError::NotFound(_)), "{error:?}");
+}
+
+#[test]
+fn manual_cancel_of_a_terminal_order_is_refused() {
+    let (mut engine, _) = engine(true);
+    let mut exchange = ExchangeState::default();
+    exchange.orders.insert(
+        "done-1".to_owned(),
+        PersistedExchangeOrder {
+            symbol: "ETH/USDT".to_owned(),
+            side: "BUY".to_owned(),
+            client_order_id: "done-1".to_owned(),
+            requested_qty: "0.5".to_owned(),
+            status: PersistedOrderStatus::Filled,
+            exchange_order_id: Some("7".to_owned()),
+            executed_qty: "0.5".to_owned(),
+            cumulative_quote_qty: "1000".to_owned(),
+            fills: Default::default(),
+            signal_candle: None,
+            atr: None,
+            stop_price: None,
+            reason: Some("manual".to_owned()),
+            created_at_ms: 0,
+            last_reconciled_at_ms: None,
+            discrepancy: None,
+        },
+    );
+    engine.store.state.exchange = Some(exchange);
+    let error = engine.cancel("done-1").unwrap_err();
+    assert!(matches!(error, ManualOrderError::Rejected(_)), "{error:?}");
 }

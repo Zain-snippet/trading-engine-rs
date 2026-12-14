@@ -1822,8 +1822,10 @@ dependencies = [
  "tower-http 0.5.2",
  "tracing",
  "tracing-subscriber",
+ "trading-engine-binance",
  "trading-engine-control",
  "trading-engine-core",
+ "trading-engine-live",
  "trading-engine-persistence",
  "uuid",
 ]

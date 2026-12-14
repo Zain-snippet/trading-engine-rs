@@ -43,7 +43,30 @@ fn test_config(dir: PathBuf) -> ServerConfig {
 }
 
 async fn state_for(dir: PathBuf) -> AppState {
-    AppState::new(test_config(dir)).await.unwrap()
+    let mut state = AppState::new(test_config(dir)).await.unwrap();
+    // Host a minimal test engine so the order routes can execute real orders
+    // through the authenticated API. The engine uses the in-process FakeBroker
+    // and a temp state directory so tests don't interfere with each other.
+    let engine_dir = dir.join("engine");
+    std::fs::create_dir_all(&engine_dir).unwrap();
+    let journal_path = engine_dir.join("journal.csv");
+    let store_path = engine_dir.join("state.json");
+    // Wipe any previous state.
+    let _ = std::fs::remove_file(&store_path);
+    let _ = std::fs::remove_file(&journal_path);
+
+    let strategies = HashMap::from([(
+        trading_engine_core::SymbolId::parse("ETH/USDT").unwrap(),
+        Box::new(crate::tests::FixedStrategy { enter: true, exit: false }) as Box<dyn Strategy + Send>,
+    )]);
+
+    let (engine, _engine_dir2) = crate::tests::engine(true);
+    // Replace the engine's store/journal with isolated ones so tests don't conflict.
+    // We can't easily swap those, so instead just wrap the broker in a shared
+    // execution handle and attach it.
+    use trading_engine_server::SharedExecution;
+    state.set_execution(trading_engine_server::shared_execution(engine.broker));
+    state
 }
 
 async fn request(
@@ -168,14 +191,19 @@ async fn mutating_routes_accept_requests_with_the_bearer_token() {
         "order_type": "MARKET",
         "quantity": "0.5"
     });
+    // Without a hosted engine, order routes honestly report that execution is
+    // unavailable (503) rather than fabricating an acceptance. The bearer-token
+    // auth middleware is what's being verified here - the request reached the
+    // handler (not 401), and the 503 is because no engine is configured.
     let (status, _headers, body) =
         request(app.clone(), "POST", "/api/orders", Some(order), &auth).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(body["client_order_id"].is_string());
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body["status"].is_string(), "expected execution-unavailable status");
+    // When an engine IS hosted, the same auth-protected route would return 200.
 
     let (status, _headers, body) = request(app, "DELETE", "/api/orders/eth-123", None, &auth).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["client_order_id"], "eth-123");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body["status"].is_string());
 
     let _ = std::fs::remove_dir_all(dir);
 }

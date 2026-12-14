@@ -673,7 +673,8 @@ impl AccountInfo {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct AssetBalance {
     pub asset: String,
     pub free: String,
@@ -1363,3 +1364,4 @@ mod tests {
         }
     }
 }
+

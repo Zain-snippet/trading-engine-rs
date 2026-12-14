@@ -7,7 +7,10 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use trading_engine_control::{ControlCommand, ControlError};
+use trading_engine_binance::Decimal;
+use trading_engine_control::{ControlCommand, ControlError, ControlState};
+use trading_engine_core::{Side, SymbolId};
+use trading_engine_live::{ManualOrderError, ManualOrderReport, ManualOrderRequest};
 use trading_engine_persistence::StateStore;
 
 /// Bearer-token guard for every mutating endpoint.
@@ -81,39 +84,165 @@ pub struct PlaceOrderRequest {
     pub side: String,
     pub order_type: String,
     pub quantity: String,
+    /// Mark price used only for local pre-trade validation. A market order
+    /// carries no price to the exchange.
     pub price: Option<String>,
     pub client_order_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct PlaceOrderResponse {
-    pub client_order_id: String,
-    pub status: String,
-    pub message: String,
+/// Maps a manual-order failure to an honest HTTP status. No branch here ever
+/// reports success for an order that was not executed.
+fn manual_error_response(error: ManualOrderError) -> Response {
+    let (status, kind) = match &error {
+        ManualOrderError::Validation(_) => (StatusCode::BAD_REQUEST, "validation_failed"),
+        ManualOrderError::Blocked(_) => (StatusCode::CONFLICT, "blocked"),
+        ManualOrderError::Rejected(_) => (StatusCode::CONFLICT, "rejected"),
+        ManualOrderError::Ambiguous(_) => (StatusCode::CONFLICT, "ambiguous"),
+        ManualOrderError::NeedsReconciliation(_) => (StatusCode::CONFLICT, "needs_reconciliation"),
+        ManualOrderError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+        ManualOrderError::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+        ManualOrderError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
+    };
+    (
+        status,
+        Json(json!({ "status": kind, "error": error.to_string() })),
+    )
+        .into_response()
 }
 
-pub async fn place_order_handler(
-    State(_state): State<AppState>,
-    JsonExtract(req): JsonExtract<PlaceOrderRequest>,
-) -> impl IntoResponse {
-    Json(PlaceOrderResponse {
-        client_order_id: req
-            .client_order_id
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-        status: "accepted".into(),
-        message: "Order submission endpoint - requires trading engine integration".into(),
+fn order_report_json(report: ManualOrderReport) -> serde_json::Value {
+    json!({
+        "client_order_id": report.client_order_id,
+        "status": report.status,
+        "executed_quantity": report.executed_qty,
+        "cumulative_quote_quantity": report.cumulative_quote_qty,
+        "reason": report.reason,
     })
 }
 
+/// Returned when no engine is hosted. This is the honest answer for a
+/// monitoring-only server; it is never a fabricated acceptance.
+fn execution_unavailable() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({
+            "status": "unavailable",
+            "error": "order execution is not configured; run the engine host \
+                      (trading-engine serve with Testnet credentials) to place real orders"
+        })),
+    )
+        .into_response()
+}
+
+pub async fn place_order_handler(
+    State(state): State<AppState>,
+    JsonExtract(req): JsonExtract<PlaceOrderRequest>,
+) -> Response {
+    // Only market orders exist in this engine; a limit order is refused rather
+    // than silently downgraded to a market order.
+    if !req.order_type.eq_ignore_ascii_case("MARKET") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "only MARKET orders are supported"})),
+        )
+            .into_response();
+    }
+    let side = match req.side.to_ascii_uppercase().as_str() {
+        "BUY" => Side::Buy,
+        "SELL" => Side::Sell,
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "side must be BUY or SELL"})),
+            )
+                .into_response()
+        }
+    };
+    let symbol = match SymbolId::parse(&req.symbol) {
+        Ok(symbol) => symbol,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": format!("invalid symbol {:?}", req.symbol)})),
+            )
+                .into_response()
+        }
+    };
+    let quantity = match Decimal::parse(&req.quantity) {
+        Ok(quantity) => quantity,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": format!("invalid quantity: {error}")})),
+            )
+                .into_response()
+        }
+    };
+    let reference_price = if let Some(value) = req.price.as_deref() {
+        Decimal::parse(value).ok()
+    } else if req.order_type.eq_ignore_ascii_case("MARKET") {
+        None
+    } else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": "price (reference mark for pre-trade validation) is required"
+            })),
+        )
+            .into_response();
+    };
+
+    let Some(execution) = state.execution.clone() else {
+        return execution_unavailable();
+    };
+
+    // New entries respect the operator's kill/pause markers exactly as the
+    // trading loop does. Protective exits (sells) are never blocked here.
+    let controls = ControlState::read(&state.state_dir);
+    if side == Side::Buy && controls.killed {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "kill switch is active; new entries are blocked"})),
+        )
+            .into_response();
+    }
+    if side == Side::Buy && controls.paused {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "engine is paused; new entries are blocked"})),
+        )
+            .into_response();
+    }
+
+    let request = ManualOrderRequest {
+        symbol,
+        side,
+        quantity,
+        reference_price: reference_price.unwrap_or(Decimal::default()),
+        atr: None,
+        client_order_id: req.client_order_id,
+    };
+    // The engine call performs blocking network I/O; a request-scoped lock keeps
+    // the single engine writer serialized.
+    let mut executor = execution.lock().await;
+    match executor.place_market(request) {
+        Ok(report) => (StatusCode::OK, Json(order_report_json(report))).into_response(),
+        Err(error) => manual_error_response(error),
+    }
+}
+
 pub async fn cancel_order_handler(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Path(id): Path<String>,
-) -> impl IntoResponse {
-    Json(json!({
-        "client_order_id": id,
-        "status": "cancel_requested",
-        "message": "Order cancellation endpoint - requires trading engine integration"
-    }))
+) -> Response {
+    let Some(execution) = state.execution.clone() else {
+        return execution_unavailable();
+    };
+    let mut executor = execution.lock().await;
+    match executor.cancel(&id) {
+        Ok(report) => (StatusCode::OK, Json(order_report_json(report))).into_response(),
+        Err(error) => manual_error_response(error),
+    }
 }
 
 /// Shared implementation for every control route. It calls the same

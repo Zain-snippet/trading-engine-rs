@@ -26,6 +26,8 @@ anyhow.workspace = true
 futures-util.workspace = true
 trading-engine-core.workspace = true
 trading-engine-persistence.workspace = true
+trading-engine-binance = { path = "../binance" }
+trading-engine-live = { path = "../live" }
 trading-engine-control = { path = "../control" }
 
 [dev-dependencies]

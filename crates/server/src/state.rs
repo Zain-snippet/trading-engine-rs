@@ -1,13 +1,29 @@
 use serde_json::{json, to_value, Value};
+use std::fmt;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use trading_engine_control::ControlState;
 use trading_engine_core::{now_millis, now_rfc3339};
+use trading_engine_live::ManualExecution;
 use trading_engine_persistence::{BotState, StateStore};
 
 use crate::{lifecycle, protection};
 
-#[derive(Debug, Clone)]
+/// A type-erased, shared handle to a hosted engine that can execute manual
+/// orders. `None` means the server is a monitoring surface only and its order
+/// routes must answer honestly rather than fabricate an accepted order.
+pub type SharedExecution = Arc<Mutex<Box<dyn ManualExecution + Send>>>;
+
+/// Wraps a concrete engine (for example a real `TestnetEngine`) in the shared
+/// handle the API stores.
+pub fn shared_execution<E>(executor: E) -> SharedExecution
+where
+    E: ManualExecution + Send + 'static,
+{
+    Arc::new(Mutex::new(Box::new(executor)))
+}
+
+#[derive(Clone)]
 pub struct AppState {
     pub inner: Arc<Mutex<Inner>>,
     pub state_dir: std::path::PathBuf,
@@ -16,6 +32,20 @@ pub struct AppState {
     /// Bearer token required by mutating endpoints. `None` disables command
     /// authentication, which only happens if the token resolved to empty.
     pub api_token: Option<String>,
+    /// Hosted engine used by the order routes.
+    pub execution: Option<SharedExecution>,
+}
+
+impl fmt::Debug for AppState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Never print `api_token`: the debug form must stay safe for logs.
+        f.debug_struct("AppState")
+            .field("state_dir", &self.state_dir)
+            .field("allowed_origins", &self.allowed_origins)
+            .field("api_token_configured", &self.api_token.is_some())
+            .field("execution_hosted", &self.execution.is_some())
+            .finish()
+    }
 }
 
 #[derive(Debug)]
@@ -42,7 +72,20 @@ impl AppState {
             state_dir,
             allowed_origins: config.allowed_origins.clone(),
             api_token,
+            execution: None,
         })
+    }
+
+    /// Attaches a hosted engine so the order routes execute real orders.
+    #[must_use]
+    pub fn with_execution(mut self, execution: SharedExecution) -> Self {
+        self.execution = Some(execution);
+        self
+    }
+
+    /// Attaches a hosted engine in place.
+    pub fn set_execution(&mut self, execution: SharedExecution) {
+        self.execution = Some(execution);
     }
 
     /// Reads the persisted bot state from disk, if present. Monitoring never

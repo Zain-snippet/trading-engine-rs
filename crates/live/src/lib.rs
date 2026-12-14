@@ -78,6 +78,10 @@ pub enum LiveError {
     InvalidMarketData(&'static str),
     MissingStrategy(SymbolId),
     UnsupportedEnvironment,
+    /// No tracked order exists for the given client order ID.
+    OrderNotFound(String),
+    /// The tracked order exists but is already in a terminal state.
+    OrderNotCancelable(String),
 }
 
 impl std::fmt::Display for LiveError {
@@ -93,6 +97,10 @@ impl std::fmt::Display for LiveError {
             Self::MissingStrategy(symbol) => write!(f, "missing strategy for {symbol}"),
             Self::UnsupportedEnvironment => {
                 f.write_str("only explicitly selected Spot Testnet is supported")
+            }
+            Self::OrderNotFound(id) => write!(f, "no tracked order with client id {id}"),
+            Self::OrderNotCancelable(id) => {
+                write!(f, "order {id} is already in a terminal state")
             }
         }
     }
@@ -149,7 +157,7 @@ fn submission_is_ambiguous(exchange: &trading_engine_binance::TestnetError) -> b
     }
 }
 
-pub trait SpotTestnetExecution {
+pub trait SpotTestnetExecution: Send {
     fn account(&mut self) -> Result<trading_engine_binance::AccountInfo, String>;
     #[allow(clippy::too_many_arguments)]
     fn submit_market(
@@ -242,7 +250,7 @@ impl SpotTestnetExecution for BinanceTestnetClient {
 /// at construction; no production endpoint or execution implementation exists.
 pub struct TestnetEngine<B: SpotTestnetExecution> {
     config: BotConfig,
-    strategies: HashMap<SymbolId, Box<dyn Strategy>>,
+    strategies: HashMap<SymbolId, Box<dyn Strategy + Send>>,
     validator: OrderValidator,
     broker: B,
     store: StateStore,
@@ -254,7 +262,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
     pub fn open(
         environment: RuntimeEnvironment,
         config: BotConfig,
-        strategies: HashMap<SymbolId, Box<dyn Strategy>>,
+        strategies: HashMap<SymbolId, Box<dyn Strategy + Send>>,
         validator: OrderValidator,
         broker: B,
         store: StateStore,
@@ -1280,11 +1288,311 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         Ok(journal)
     }
 
-    fn strategy_for(&self, symbol: &SymbolId) -> Result<&dyn Strategy, LiveError> {
+    fn strategy_for(
+        &self,
+        symbol: &SymbolId,
+    ) -> Result<&(dyn Strategy + Send), LiveError> {
         self.strategies
             .get(symbol)
             .map(Box::as_ref)
             .ok_or_else(|| LiveError::MissingStrategy(symbol.clone()))
+    }
+}
+
+/// An operator-initiated order routed through the engine's real validation and
+/// execution primitives. `reference_price` is a mark price used only for local
+/// pre-trade filter validation (`MIN_NOTIONAL`, tick/step alignment); a market
+/// order carries no price to the exchange.
+#[derive(Debug, Clone)]
+pub struct ManualOrder {
+    pub symbol: SymbolId,
+    pub side: Side,
+    pub quantity: Decimal,
+    pub reference_price: Decimal,
+    pub atr: Option<f64>,
+    pub client_order_id: String,
+}
+
+impl<B: SpotTestnetExecution> TestnetEngine<B> {
+    /// Places a manual market order through the exact same local validation,
+    /// `SpotTestnetExecution::submit_market` submission and persistence path the
+    /// strategy loop uses. There is no separate submission code path, so a
+    /// manual order cannot bypass filters, balance checks or reconciliation.
+    pub fn place_manual_market_order(
+        &mut self,
+        order: ManualOrder,
+    ) -> Result<LiveStepResult, LiveError> {
+        let account = self.broker.account().map_err(|error| {
+            LiveError::Config(format!("could not read account for manual order: {error}"))
+        })?;
+        let context = RiskContext {
+            reference_price: order.reference_price,
+            equity: 0.0,
+            free_balances: free_balance_map(&account.balances),
+            today_utc: trading_engine_core::utc_today(),
+            pause_active: false,
+            kill_active: false,
+        };
+        self.submit(
+            &order.symbol,
+            order.side,
+            order.quantity,
+            &context,
+            &order.client_order_id,
+            "",
+            order.atr,
+            Some("manual"),
+            None,
+        )
+    }
+
+    /// Cancels a tracked order through the engine's real `cancel_order`
+    /// primitive and persists the exchange's response. Only an order the engine
+    /// is still tracking and that is not yet terminal can be cancelled.
+    pub fn cancel_manual_order(
+        &mut self,
+        client_order_id: &str,
+    ) -> Result<trading_engine_binance::OrderResponse, LiveError> {
+        let order = self
+            .store
+            .state
+            .exchange
+            .as_ref()
+            .and_then(|exchange| exchange.orders.get(client_order_id))
+            .cloned()
+            .ok_or_else(|| LiveError::OrderNotFound(client_order_id.to_owned()))?;
+        if !matches!(
+            order.status,
+            PersistedOrderStatus::Prepared
+                | PersistedOrderStatus::Submitting
+                | PersistedOrderStatus::Unknown
+                | PersistedOrderStatus::New
+                | PersistedOrderStatus::PartiallyFilled
+        ) {
+            return Err(LiveError::OrderNotCancelable(client_order_id.to_owned()));
+        }
+        let symbol = SymbolId::parse(&order.symbol)
+            .map_err(|_| LiveError::Config("tracked order has an invalid symbol".to_owned()))?;
+        let response = self
+            .broker
+            .cancel_order(&symbol, client_order_id)
+            .map_err(|error| LiveError::Config(format!("cancel request failed: {error}")))?;
+        self.store.update_exchange_order(client_order_id, |record| {
+            record.status = persist_status(response.status);
+            record.exchange_order_id = Some(response.order_id.to_string());
+            record.executed_qty = response.executed_qty.clone();
+            record.cumulative_quote_qty = response.cumulative_quote_qty.clone();
+            record.last_reconciled_at_ms = Some(trading_engine_core::now_millis());
+        })?;
+        self.store.save()?;
+        Ok(response)
+    }
+}
+
+/// A manual order request from an operator (through the API or the CLI).
+#[derive(Debug, Clone)]
+pub struct ManualOrderRequest {
+    pub symbol: SymbolId,
+    pub side: Side,
+    pub quantity: Decimal,
+    pub reference_price: Decimal,
+    pub atr: Option<f64>,
+    pub client_order_id: Option<String>,
+}
+
+/// The real outcome of a manual order that the engine accepted.
+#[derive(Debug, Clone)]
+pub struct ManualOrderReport {
+    pub client_order_id: String,
+    pub status: String,
+    pub executed_qty: String,
+    pub cumulative_quote_qty: String,
+    pub reason: Option<String>,
+}
+
+/// Why a manual order did not produce a report. Every variant maps to an honest
+/// HTTP status; none of them mean "accepted".
+#[derive(Debug, Clone)]
+pub enum ManualOrderError {
+    /// Local filter/balance validation refused the order before submission.
+    Validation(String),
+    /// The engine refused to act (kill/pause/duplicate in-flight order).
+    Blocked(String),
+    /// The exchange cleanly rejected the order.
+    Rejected(String),
+    /// The submission outcome is unknown; the order must be reconciled.
+    Ambiguous(String),
+    /// The order was submitted but its fill could not be accounted for.
+    NeedsReconciliation(String),
+    /// No tracked order matches the request.
+    NotFound(String),
+    /// The engine could not reach the account/exchange.
+    Unavailable(String),
+    /// An unexpected engine failure.
+    Internal(String),
+}
+
+impl std::fmt::Display for ManualOrderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Validation(message)
+            | Self::Blocked(message)
+            | Self::Rejected(message)
+            | Self::Ambiguous(message)
+            | Self::NeedsReconciliation(message)
+            | Self::NotFound(message)
+            | Self::Unavailable(message)
+            | Self::Internal(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for ManualOrderError {}
+
+/// The real order-execution primitives exposed to a hosting surface (the CLI
+/// `serve` command and the API server). Implemented by `TestnetEngine`, so the
+/// API and the CLI drive the same engine code rather than a parallel path.
+pub trait ManualExecution: Send {
+    fn place_market(
+        &mut self,
+        request: ManualOrderRequest,
+    ) -> Result<ManualOrderReport, ManualOrderError>;
+    fn cancel(&mut self, client_order_id: &str) -> Result<ManualOrderReport, ManualOrderError>;
+}
+
+impl<B: SpotTestnetExecution> ManualExecution for TestnetEngine<B> {
+    fn place_market(
+        &mut self,
+        request: ManualOrderRequest,
+    ) -> Result<ManualOrderReport, ManualOrderError> {
+        if !request.quantity.is_positive() {
+            return Err(ManualOrderError::Validation(
+                "quantity must be positive".to_owned(),
+            ));
+        }
+        if !request.reference_price.is_positive() {
+            return Err(ManualOrderError::Validation(
+                "reference price must be positive".to_owned(),
+            ));
+        }
+        let client_order_id = request.client_order_id.unwrap_or_else(|| {
+            deterministic_client_order_id(
+                &request.symbol,
+                request.side,
+                trading_engine_core::Timestamp::from_millis(trading_engine_core::now_millis())
+                    .unwrap_or_else(|_| {
+                        trading_engine_core::Timestamp::from_millis(0).expect("epoch is valid")
+                    }),
+            )
+        });
+        let order = ManualOrder {
+            symbol: request.symbol,
+            side: request.side,
+            quantity: request.quantity,
+            reference_price: request.reference_price,
+            atr: request.atr,
+            client_order_id: client_order_id.clone(),
+        };
+        match self.place_manual_market_order(order) {
+            Ok(LiveStepResult::OrderSubmitted {
+                client_order_id,
+                status,
+                executed_qty,
+            }) => {
+                let cumulative_quote_qty = self
+                    .store
+                    .state
+                    .exchange
+                    .as_ref()
+                    .and_then(|exchange| exchange.orders.get(&client_order_id))
+                    .map(|record| record.cumulative_quote_qty.clone())
+                    .unwrap_or_default();
+                Ok(ManualOrderReport {
+                    client_order_id,
+                    status: order_status_name(status).to_owned(),
+                    executed_qty,
+                    cumulative_quote_qty,
+                    reason: Some("manual".to_owned()),
+                })
+            }
+            Ok(LiveStepResult::OrderRejected {
+                client_order_id: _,
+                reason,
+            }) => Err(ManualOrderError::Rejected(reason)),
+            Ok(LiveStepResult::AmbiguousSubmission { client_order_id }) => {
+                Err(ManualOrderError::Ambiguous(format!(
+                    "submission outcome unknown for {client_order_id}; reconcile before retrying"
+                )))
+            }
+            Ok(LiveStepResult::NeedsReconciliation {
+                client_order_id,
+                reason,
+            }) => Err(ManualOrderError::NeedsReconciliation(format!(
+                "{client_order_id}: {reason}"
+            ))),
+            Ok(LiveStepResult::PendingOrder { client_order_id }) => Err(ManualOrderError::Blocked(
+                format!("an order for this symbol is already in flight ({client_order_id})"),
+            )),
+            Ok(LiveStepResult::EntryBlocked(reason)) => Err(ManualOrderError::Blocked(reason)),
+            Ok(LiveStepResult::ProtectiveExitBlocked { reason, .. }) => {
+                Err(ManualOrderError::Blocked(reason))
+            }
+            Ok(_) => Err(ManualOrderError::Rejected(
+                "the engine declined to submit the order".to_owned(),
+            )),
+            Err(LiveError::Validation(error)) => {
+                Err(ManualOrderError::Validation(error.to_string()))
+            }
+            Err(LiveError::OrderNotFound(id)) => Err(ManualOrderError::NotFound(id)),
+            Err(LiveError::OrderNotCancelable(id)) => {
+                Err(ManualOrderError::Rejected(format!("order {id} is not cancelable")))
+            }
+            Err(error) => Err(ManualOrderError::Internal(error.to_string())),
+        }
+    }
+
+    fn cancel(&mut self, client_order_id: &str) -> Result<ManualOrderReport, ManualOrderError> {
+        match self.cancel_manual_order(client_order_id) {
+            Ok(response) => Ok(ManualOrderReport {
+                client_order_id: response.client_order_id,
+                status: order_status_name(response.status).to_owned(),
+                executed_qty: response.executed_qty,
+                cumulative_quote_qty: response.cumulative_quote_qty,
+                reason: Some("cancel".to_owned()),
+            }),
+            Err(LiveError::OrderNotFound(id)) => Err(ManualOrderError::NotFound(id)),
+            Err(LiveError::OrderNotCancelable(id)) => {
+                Err(ManualOrderError::Rejected(format!("order {id} is not cancelable")))
+            }
+            Err(error) => Err(ManualOrderError::Internal(error.to_string())),
+        }
+    }
+}
+
+/// Maps the free amounts reported by the exchange into validator balances.
+fn free_balance_map(
+    balances: &[trading_engine_binance::AssetBalance],
+) -> HashMap<String, Decimal> {
+    balances
+        .iter()
+        .filter_map(|balance| {
+            Decimal::parse(&balance.free)
+                .ok()
+                .map(|free| (balance.asset.clone(), free))
+        })
+        .collect()
+}
+
+/// Lower-case exchange status name shared with the API's snapshot ordering.
+fn order_status_name(status: OrderStatus) -> &'static str {
+    match status {
+        OrderStatus::New => "new",
+        OrderStatus::PartiallyFilled => "partially_filled",
+        OrderStatus::Filled => "filled",
+        OrderStatus::Canceled => "canceled",
+        OrderStatus::Rejected => "rejected",
+        OrderStatus::Expired => "expired",
+        OrderStatus::ExpiredInMatch => "expired_in_match",
     }
 }
 

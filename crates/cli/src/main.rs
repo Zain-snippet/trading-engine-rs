@@ -15,7 +15,10 @@ use trading_engine_binance::{
 use trading_engine_config::{BotConfig, SymbolConfig};
 use trading_engine_control::ControlCommand;
 use trading_engine_core::{now_millis, utc_today, SymbolId, Timestamp};
-use trading_engine_live::{LiveStepResult, RiskContext, RuntimeEnvironment, TestnetEngine};
+use trading_engine_live::{
+    LiveStepResult, ManualExecution, ManualOrderError, ManualOrderReport, ManualOrderRequest,
+    RiskContext, RuntimeEnvironment, TestnetEngine,
+};
 use trading_engine_persistence::{
     account_lock_directory, redact_secrets, AccountLock, BotState, Journal, PersistedExchangeOrder,
     PersistedOrderStatus, StateLock, StateStore,
@@ -868,8 +871,8 @@ fn build_engine(
     Ok(engine)
 }
 
-fn strategies(symbols: &[SymbolConfig]) -> AnyResult<HashMap<SymbolId, Box<dyn Strategy>>> {
-    let mut strategies: HashMap<SymbolId, Box<dyn Strategy>> = HashMap::new();
+fn strategies(symbols: &[SymbolConfig]) -> AnyResult<HashMap<SymbolId, Box<dyn Strategy + Send>>> {
+    let mut strategies: HashMap<SymbolId, Box<dyn Strategy + Send>> = HashMap::new();
     for symbol in symbols {
         strategies.insert(
             symbol.symbol.clone(),

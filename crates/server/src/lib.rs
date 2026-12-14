@@ -8,7 +8,7 @@ pub mod ws;
 use tracing_subscriber::prelude::*;
 
 use crate::config::ServerConfig;
-use crate::state::AppState;
+use crate::state::{AppState, SharedExecution};
 use axum::{
     http::{HeaderValue, Method},
     routing::{delete, get, post},
@@ -81,10 +81,21 @@ pub async fn run_server() -> anyhow::Result<()> {
     run_server_with(ServerConfig::from_env()).await
 }
 
-/// Starts the API server on the host and port described by `config`. Binding
-/// failures (for example, the port is already in use) are returned so the CLI
-/// exits with a clear error instead of hanging.
+/// Starts the API server as a monitoring surface: read-only routes work and the
+/// order/control routes use real engine primitives, but no engine is hosted, so
+/// the order routes honestly report that execution is not configured.
 pub async fn run_server_with(config: ServerConfig) -> anyhow::Result<()> {
+    run_server_with_executor(config, None).await
+}
+
+/// Starts the API server, optionally hosting a live engine. When `execution` is
+/// `Some`, the order routes execute real orders through that engine (the same
+/// primitives the CLI uses); when `None`, they return `503` rather than a
+/// fabricated acceptance.
+pub async fn run_server_with_executor(
+    config: ServerConfig,
+    execution: Option<SharedExecution>,
+) -> anyhow::Result<()> {
     // `try_init` keeps embedded uses (tests, repeated library calls) from
     // panicking when a global subscriber already exists.
     let _ = tracing_subscriber::registry()
@@ -98,7 +109,13 @@ pub async fn run_server_with(config: ServerConfig) -> anyhow::Result<()> {
     // operator explicitly overrides `--host` / `SERVER_HOST`.
     let addr = resolve_bind_addr(&config).await?;
 
-    let app_state = AppState::new(config.clone()).await?;
+    let mut app_state = AppState::new(config.clone()).await?;
+    if let Some(execution) = execution {
+        app_state.set_execution(execution);
+        info!("hosting a live engine; order routes will execute real orders");
+    } else {
+        info!("no engine hosted; order routes will report execution as unavailable");
+    }
     persist_runtime_token(&config)?;
     let app = build_router(app_state);
 
