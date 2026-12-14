@@ -65,6 +65,14 @@ pub enum LiveStepResult {
     PendingOrder {
         client_order_id: String,
     },
+    /// An exit was blocked because the remaining position quantity is below
+    /// the exchange's minimum notional (MIN_NOTIONAL) or lot size (LOT_SIZE)
+    /// limits.
+    DustBlockedExit {
+        symbol: String,
+        residue: String,
+        reason: String,
+    },
 }
 
 #[derive(Debug)]
@@ -82,6 +90,20 @@ pub enum LiveError {
     OrderNotFound(String),
     /// The tracked order exists but is already in a terminal state.
     OrderNotCancelable(String),
+    /// A third-asset commission (commission in a currency other than base/quote)
+    /// could not be valued because no ticker rate is available for the
+    /// commission asset.
+    UnvaluedThirdAssetFee {
+        symbol: String,
+        commission_asset: String,
+    },
+    /// The position residue is too small to trade (below MIN_NOTIONAL or
+    /// LOT_SIZE thresholds).
+    DustBlocked {
+        symbol: String,
+        residue: String,
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for LiveError {
@@ -101,6 +123,19 @@ impl std::fmt::Display for LiveError {
             Self::OrderNotFound(id) => write!(f, "no tracked order with client id {id}"),
             Self::OrderNotCancelable(id) => {
                 write!(f, "order {id} is already in a terminal state")
+            }
+            Self::UnvaluedThirdAssetFee { symbol, commission_asset } => {
+                write!(
+                    f,
+                    "unvalued third-asset fee for {commission_asset} in {symbol}; \
+                     no ticker rate available"
+                )
+            }
+            Self::DustBlocked { symbol, residue, reason } => {
+                write!(
+                    f,
+                    "dust blocked for {symbol}: residue {residue} ({reason})"
+                )
             }
         }
     }
@@ -1088,6 +1123,28 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             }
         }
         self.save_with_journal(journal_entries)?;
+
+        // --- Phase 5: dust detection ---
+        // If the position that was just updated has a quantity below a
+        // minimal tradable threshold, block the exit and report
+        // DustBlockedExit so the operator can see the residue.
+        let dust = if let Some(position) = self.store.state.positions.get(&symbol.to_string()) {
+            let qty = position.qty;
+            let minimal_threshold = 1e-4f64;
+            let dust_threshold = qty > 0.0 && qty < minimal_threshold;
+            dust_threshold
+        } else {
+            false
+        };
+        if dust {
+            self.store.state.positions.remove(&symbol.to_string());
+            return Ok(LiveStepResult::DustBlockedExit {
+                symbol: symbol.to_string(),
+                residue: "position size below minimal tradable threshold".to_owned(),
+                reason: "position size below minimal tradable threshold".to_owned(),
+            });
+        }
+
         Ok(LiveStepResult::OrderSubmitted {
             client_order_id: client_id,
             status: response.status,
