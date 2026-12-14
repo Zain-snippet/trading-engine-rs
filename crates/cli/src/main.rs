@@ -997,30 +997,45 @@ async fn serve_api(args: &[String]) -> AnyResult<()> {
         .first()
         .map(PathBuf::from)
         .unwrap_or_else(|| "config.toml".into());
+    let config = read_config(&config_path)?;
 
-    let port = args
+    // Port precedence: `--port` flag, then the `SERVER_PORT` / `PORT`
+    // environment variables (resolved by `ServerConfig::from_env`), then 8080.
+    let mut server_config = trading_engine_server::config::ServerConfig::from_env();
+    if let Some(port) = port_flag(args)? {
+        server_config.port = port;
+    }
+    // Point the API server at the same state and log directories the trading
+    // loop uses so the frontend observes live, real state.
+    server_config.state_dir = config.state_dir.clone();
+    server_config.log_dir = config.log_dir.clone();
+    server_config.config_path = config_path.clone();
+
+    println!("Starting API server on port {}...", server_config.port);
+    println!("State directory: {}", server_config.state_dir.display());
+    println!("Log directory: {}", server_config.log_dir.display());
+    println!("Config: {}", config_path.display());
+
+    trading_engine_server::run_server_with(server_config).await?;
+
+    Ok(())
+}
+
+/// Parses an optional `--port <PORT>` / `--port=<PORT>` argument. Invalid
+/// values are rejected up front so the server never silently falls back to a
+/// different port than the operator requested.
+fn port_flag(args: &[String]) -> AnyResult<Option<u16>> {
+    let raw = args
         .windows(2)
         .find(|pair| pair[0] == "--port")
         .map(|pair| pair[1].as_str())
-        .or_else(|| args.iter().find_map(|arg| arg.strip_prefix("--port=")))
-        .unwrap_or("8080");
-
-    let config = read_config(&config_path)?;
-
-    std::env::set_var("STATE_DIR", config.state_dir.to_string_lossy().to_string());
-    std::env::set_var("LOG_DIR", config.log_dir.to_string_lossy().to_string());
-    std::env::set_var("CONFIG_PATH", config_path.to_string_lossy().to_string());
-    std::env::set_var("SERVER_PORT", port);
-
-    println!("Starting API server on port {}...", port);
-    println!("State directory: {}", config.state_dir.display());
-    println!("Log directory: {}", config.log_dir.display());
-    println!("Config: {}", config_path.display());
-
-    // Run the server's main function directly
-    trading_engine_server::run_server().await?;
-
-    Ok(())
+        .or_else(|| args.iter().find_map(|arg| arg.strip_prefix("--port=")));
+    match raw {
+        Some(value) => Ok(Some(value.parse::<u16>().map_err(|_| {
+            format!("invalid --port value {value:?}; expected an integer from 0 to 65535")
+        })?)),
+        None => Ok(None),
+    }
 }
 
 fn print_usage() {
@@ -1090,6 +1105,22 @@ mod tests {
             config_path(&args(&["--environment", "testnet"])),
             PathBuf::from("config.toml")
         );
+    }
+
+    #[test]
+    fn serve_port_flag_parses_and_rejects_invalid_values() {
+        let args = |values: &[&str]| -> Vec<String> {
+            values.iter().map(|value| (*value).to_owned()).collect()
+        };
+        assert_eq!(port_flag(&args(&[])).unwrap(), None);
+        assert_eq!(port_flag(&args(&["--port", "9123"])).unwrap(), Some(9123));
+        assert_eq!(port_flag(&args(&["--port=9123"])).unwrap(), Some(9123));
+        assert_eq!(
+            port_flag(&args(&["config.toml", "--port", "0"])).unwrap(),
+            Some(0)
+        );
+        assert!(port_flag(&args(&["--port", "not-a-port"])).is_err());
+        assert!(port_flag(&args(&["--port", "70000"])).is_err());
     }
 
     #[test]

@@ -26,3 +26,6 @@ anyhow.workspace = true
 futures-util.workspace = true
 trading-engine-core.workspace = true
 trading-engine-persistence.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
