@@ -218,6 +218,101 @@ async fn cors_allow_list_reflects_only_configured_origins() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Control routes share the exact `trading_engine_control` primitives with the
+/// CLI, so asserting the marker files here also asserts CLI parity.
+async fn post_control(app: axum::Router, command: &str) -> (StatusCode, serde_json::Value) {
+    request_json(app, "POST", &format!("/api/control/{command}"), None).await
+}
+
+#[tokio::test]
+async fn control_routes_require_the_bearer_token() {
+    let dir = temp_dir("api-control-auth");
+    let app = build_router(state_for(dir.clone()).await);
+
+    for command in ["pause", "resume", "stop", "kill"] {
+        let (status, body) = post_control(app.clone(), command).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "command {command}");
+        assert!(body["error"].is_string(), "command {command}");
+    }
+    // Nothing was written without authentication.
+    assert!(!dir.join("PAUSE").exists());
+    assert!(!dir.join("KILL").exists());
+    assert!(!dir.join("STOP").exists());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn control_routes_write_markers_and_resume_clears_them() {
+    let dir = temp_dir("api-control");
+    let app = build_router(state_for(dir.clone()).await);
+    let auth = [("authorization", "Bearer test-command-token")];
+
+    // Pause writes the PAUSE marker.
+    let (status, _h, body) = request(app.clone(), "POST", "/api/control/pause", None, &auth).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["controls"]["paused"], true);
+    assert!(dir.join("PAUSE").exists());
+
+    // The snapshot reflects it and reports the derived lifecycle.
+    let (_, snapshot) = request_json(app.clone(), "GET", "/api/snapshot", None).await;
+    assert_eq!(snapshot["controls"]["paused"], true);
+    assert_eq!(snapshot["server"]["lifecycle"], "paused");
+    assert_eq!(
+        snapshot["server"]["monitoring_source"],
+        "persisted_snapshot"
+    );
+
+    // Stop and kill write their own markers.
+    let (status, _h, _b) = request(app.clone(), "POST", "/api/control/stop", None, &auth).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(dir.join("STOP").exists());
+    let (status, _h, body) = request(app.clone(), "POST", "/api/control/kill", None, &auth).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(dir.join("KILL").exists());
+    assert_eq!(body["controls"]["killed"], true);
+
+    // Resume clears every marker.
+    let (status, _h, body) = request(app.clone(), "POST", "/api/control/resume", None, &auth).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["controls"]["paused"], false);
+    assert_eq!(body["controls"]["killed"], false);
+    assert_eq!(body["controls"]["stop_requested"], false);
+    assert!(!dir.join("PAUSE").exists());
+    assert!(!dir.join("KILL").exists());
+    assert!(!dir.join("STOP").exists());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn resume_is_refused_while_reconciliation_issues_remain() {
+    use trading_engine_persistence::{ExchangeState, ReconciliationDiscrepancy, StateStore};
+
+    let dir = temp_dir("api-control-resume-blocked");
+    // Seed an unresolved reconciliation discrepancy.
+    let state_path = dir.join("testnet-state.json");
+    let mut store = StateStore::open(&state_path).unwrap();
+    let mut exchange = ExchangeState::default();
+    exchange.discrepancies.push(ReconciliationDiscrepancy {
+        symbol: "ETH/USDT".to_owned(),
+        local_quantity: "1".to_owned(),
+        exchange_quantity: "0".to_owned(),
+        reason: "quantity_mismatch".to_owned(),
+        observed_at_ms: 0,
+    });
+    store.state.exchange = Some(exchange);
+    store.save().unwrap();
+
+    let app = build_router(state_for(dir.clone()).await);
+    let auth = [("authorization", "Bearer test-command-token")];
+    let (status, _h, body) = request(app, "POST", "/api/control/resume", None, &auth).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body["error"].is_string());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn server_binds_the_configured_port() {
     // Reserve then release an ephemeral port so the server binds a specific,

@@ -1,0 +1,13 @@
+[package]
+name = "trading-engine-control"
+version.workspace = true
+edition.workspace = true
+description = "Shared engine control-marker handling used by the CLI and the API server."
+publish = false
+
+[lib]
+name = "trading_engine_control"
+path = "src/lib.rs"
+
+[dependencies]
+trading-engine-persistence.workspace = true

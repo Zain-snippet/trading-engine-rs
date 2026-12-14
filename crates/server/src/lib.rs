@@ -1,5 +1,6 @@
 pub mod api;
 pub mod config;
+pub mod lifecycle;
 pub mod protection;
 pub mod state;
 pub mod ws;
@@ -33,6 +34,11 @@ pub fn build_router(state: AppState) -> Router {
     let mutating = Router::new()
         .route("/api/orders", post(api::place_order_handler))
         .route("/api/orders/:id", delete(api::cancel_order_handler))
+        .route("/api/control/pause", post(api::pause_handler))
+        .route("/api/control/resume", post(api::resume_handler))
+        .route("/api/control/start", post(api::start_handler))
+        .route("/api/control/stop", post(api::stop_handler))
+        .route("/api/control/kill", post(api::kill_handler))
         .route_layer(axum::middleware::from_fn_with_state(
             auth_state,
             api::require_bearer,

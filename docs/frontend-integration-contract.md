@@ -77,6 +77,8 @@ trading-engine snapshot [config.toml]
 | --- | --- | --- |
 | `uptime_ms` | integer | Milliseconds since the API server process started. |
 | `protective_mode` | string | The engine's **actual** protection posture, never a hardcoded label (see below). |
+| `monitoring_source` | string | `active_engine` when a trading-loop process holds the state lock, otherwise `persisted_snapshot`. |
+| `lifecycle` | string | Derived state: `killed` > `stopping` > `paused` > `halted` > `active` > `idle`. |
 
 `protective_mode` values:
 
@@ -187,6 +189,32 @@ engine blocks new entries until reconciliation resolves them.
 `untracked_open_orders` lists exchange order IDs the engine did not create or
 cannot map to an intent. A non-empty list is an operator warning and halts new
 entries.
+
+## Control endpoints (authenticated)
+
+All control routes are `POST`, require the bearer token, and call the exact same
+`trading_engine_control` primitives the CLI `pause|resume|stop|kill` commands
+use. An API control call and the matching CLI command produce identical marker
+files (`PAUSE`, `KILL`, `STOP`) and the same persisted `halted` transition.
+
+| Route | CLI equivalent | Effect |
+| --- | --- | --- |
+| `POST /api/control/pause` | `pause` | Create the `PAUSE` marker; block new entries, keep protective exits. |
+| `POST /api/control/resume` | `resume` | Clear every marker and the persisted halt flag. Refused with `409` while reconciliation issues remain. |
+| `POST /api/control/start` | `resume` | Alias for `resume`; the engine has no separate "start" primitive. |
+| `POST /api/control/stop` | `stop` | Create the `STOP` marker; graceful drain that keeps protective exits running. |
+| `POST /api/control/kill` | `kill` | Create the `KILL` marker; block entries and persist the halt. |
+
+A successful response reports the resulting markers and `halted`:
+
+```json
+{
+  "command": "pause",
+  "state_dir": "state",
+  "controls": { "paused": true, "killed": false, "stop_requested": false },
+  "halted": false
+}
+```
 
 ## Secondary data source: CSV journal
 

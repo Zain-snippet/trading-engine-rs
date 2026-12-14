@@ -80,6 +80,8 @@ export interface Snapshot {
   server: {
     uptime_ms: number;
     protective_mode: string;
+    monitoring_source: string;
+    lifecycle: string;
   };
 }
 

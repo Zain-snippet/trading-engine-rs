@@ -13,6 +13,7 @@ use trading_engine_binance::{
     TestnetCredentials,
 };
 use trading_engine_config::{BotConfig, SymbolConfig};
+use trading_engine_control::ControlCommand;
 use trading_engine_core::{now_millis, utc_today, SymbolId, Timestamp};
 use trading_engine_live::{LiveStepResult, RiskContext, RuntimeEnvironment, TestnetEngine};
 use trading_engine_persistence::{
@@ -281,50 +282,14 @@ fn synchronize(client: BinanceTestnetClient) -> BinanceTestnetClient {
 
 fn control(command: &str, path: PathBuf) -> AnyResult<()> {
     let config = read_config(&path)?;
-    fs::create_dir_all(&config.state_dir)?;
-    let pause = config.state_dir.join("PAUSE");
-    let kill = config.state_dir.join("KILL");
-    let stop = config.state_dir.join("STOP");
-    if matches!(command, "stop" | "kill") {
+    let parsed = ControlCommand::parse(command)
+        .ok_or_else(|| format!("unknown control command {command:?}"))?;
+    if matches!(parsed, ControlCommand::Stop | ControlCommand::Kill) {
         warn_if_open_positions(&config.state_dir)?;
     }
-    match command {
-        "pause" => fs::write(pause, "new entries paused\n")?,
-        "kill" => fs::write(kill, "new entries killed\n")?,
-        "stop" => fs::write(stop, "stop requested; keep protective exits running\n")?,
-        "resume" => {
-            let _lock = StateLock::acquire(&config.state_dir)?;
-            let state_path = config.state_dir.join("testnet-state.json");
-            let mut state = StateStore::open(&state_path)?;
-            if let Some(exchange) = state.state.exchange.as_ref() {
-                let unresolved_order = exchange.orders.values().any(|order| {
-                    order.discrepancy.is_some()
-                        || matches!(
-                            order.status,
-                            trading_engine_persistence::PersistedOrderStatus::Prepared
-                                | trading_engine_persistence::PersistedOrderStatus::Submitting
-                                | trading_engine_persistence::PersistedOrderStatus::Unknown
-                                | trading_engine_persistence::PersistedOrderStatus::New
-                                | trading_engine_persistence::PersistedOrderStatus::PartiallyFilled
-                        )
-                });
-                if !exchange.untracked_open_orders.is_empty()
-                    || !exchange.discrepancies.is_empty()
-                    || unresolved_order
-                {
-                    return Err("cannot resume while Testnet reconciliation issues remain; inspect status and reconcile first".into());
-                }
-            }
-            for marker in [pause, kill, stop] {
-                if marker.exists() {
-                    fs::remove_file(marker)?;
-                }
-            }
-            state.state.halted = false;
-            state.save()?;
-        }
-        _ => unreachable!(),
-    }
+    // The CLI and the API server share this exact implementation, so an API
+    // control call and a CLI command produce identical markers and state.
+    trading_engine_control::apply(&config.state_dir, parsed)?;
     println!(
         "{command} control updated under {}",
         config.state_dir.display()

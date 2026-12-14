@@ -1,10 +1,11 @@
 use serde_json::{json, to_value, Value};
 use std::sync::Arc;
 use tokio::sync::Mutex;
+use trading_engine_control::ControlState;
 use trading_engine_core::{now_millis, now_rfc3339};
 use trading_engine_persistence::{BotState, StateStore};
 
-use crate::protection;
+use crate::{lifecycle, protection};
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -74,6 +75,7 @@ impl AppState {
         // Report the engine's real protection posture, never a hardcoded label.
         let engine_running = protection::engine_process_running(&self.state_dir);
         let protective_mode = protection::derive_protective_mode(&state, engine_running);
+        let controls = ControlState::read(&self.state_dir);
 
         // Build snapshot matching the frontend Snapshot type
         let mut sorted_positions: Vec<_> = state.positions.iter().collect();
@@ -177,9 +179,9 @@ impl AppState {
             "journal_path": self.state_dir.join("testnet-journal.csv").display().to_string(),
             "halted": state.halted,
             "controls": {
-                "paused": self.state_dir.join("PAUSE").exists(),
-                "killed": self.state_dir.join("KILL").exists(),
-                "stop_requested": self.state_dir.join("STOP").exists(),
+                "paused": controls.paused,
+                "killed": controls.killed,
+                "stop_requested": controls.stop_requested,
             },
             "risk": to_value(&state.risk)?,
             "positions": positions,
@@ -197,6 +199,14 @@ impl AppState {
             "server": {
                 "uptime_ms": uptime,
                 "protective_mode": protective_mode,
+                "monitoring_source": lifecycle::monitoring_source(engine_running),
+                "lifecycle": lifecycle::lifecycle(
+                    state.halted,
+                    controls.paused,
+                    controls.killed,
+                    controls.stop_requested,
+                    engine_running,
+                ),
             }
         });
         Ok(snapshot)
@@ -210,18 +220,28 @@ impl AppState {
                 inner.environment.clone(),
             )
         };
-        let protective_mode = match self.load_state() {
-            Some((state, _)) => protection::derive_protective_mode(
-                &state,
-                protection::engine_process_running(&self.state_dir),
+        let engine_running = protection::engine_process_running(&self.state_dir);
+        let controls = ControlState::read(&self.state_dir);
+        let (protective_mode, halted) = match self.load_state() {
+            Some((state, _)) => (
+                protection::derive_protective_mode(&state, engine_running),
+                state.halted,
             ),
-            None => protection::UNKNOWN,
+            None => (protection::UNKNOWN, false),
         };
         json!({
             "status": "ok",
             "environment": environment,
             "uptime_ms": uptime_ms,
             "protective_mode": protective_mode,
+            "monitoring_source": lifecycle::monitoring_source(engine_running),
+            "lifecycle": lifecycle::lifecycle(
+                halted,
+                controls.paused,
+                controls.killed,
+                controls.stop_requested,
+                engine_running,
+            ),
         })
     }
 }

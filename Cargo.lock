@@ -1732,6 +1732,7 @@ dependencies = [
  "tokio",
  "trading-engine-binance",
  "trading-engine-config",
+ "trading-engine-control",
  "trading-engine-core",
  "trading-engine-live",
  "trading-engine-persistence",
@@ -1747,6 +1748,13 @@ dependencies = [
  "serde",
  "toml",
  "trading-engine-core",
+]
+
+[[package]]
+name = "trading-engine-control"
+version = "0.1.0"
+dependencies = [
+ "trading-engine-persistence",
 ]
 
 [[package]]
@@ -1814,6 +1822,7 @@ dependencies = [
  "tower-http 0.5.2",
  "tracing",
  "tracing-subscriber",
+ "trading-engine-control",
  "trading-engine-core",
  "trading-engine-persistence",
  "uuid",

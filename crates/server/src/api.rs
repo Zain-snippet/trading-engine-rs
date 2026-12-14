@@ -7,6 +7,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use trading_engine_control::{ControlCommand, ControlError};
+use trading_engine_persistence::StateStore;
 
 /// Bearer-token guard for every mutating endpoint.
 ///
@@ -112,4 +114,61 @@ pub async fn cancel_order_handler(
         "status": "cancel_requested",
         "message": "Order cancellation endpoint - requires trading engine integration"
     }))
+}
+
+/// Shared implementation for every control route. It calls the same
+/// `trading_engine_control` primitives the CLI uses, so an API control call and
+/// the equivalent CLI command produce identical marker files and state
+/// transitions. A refused command (for example `resume` with unresolved
+/// reconciliation) returns `409 Conflict`; other failures return `500`.
+async fn apply_control(state: &AppState, command: ControlCommand) -> Response {
+    match trading_engine_control::apply(&state.state_dir, command) {
+        Ok(controls) => {
+            let halted = StateStore::open(state.state_dir.join("testnet-state.json"))
+                .map(|store| store.state.halted)
+                .unwrap_or(false);
+            Json(json!({
+                "command": command.as_str(),
+                "state_dir": state.state_dir.display().to_string(),
+                "controls": {
+                    "paused": controls.paused,
+                    "killed": controls.killed,
+                    "stop_requested": controls.stop_requested,
+                },
+                "halted": halted,
+            }))
+            .into_response()
+        }
+        Err(ControlError::Blocked(message)) => {
+            (StatusCode::CONFLICT, Json(json!({ "error": message }))).into_response()
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": error.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn pause_handler(State(state): State<AppState>) -> Response {
+    apply_control(&state, ControlCommand::Pause).await
+}
+
+pub async fn resume_handler(State(state): State<AppState>) -> Response {
+    apply_control(&state, ControlCommand::Resume).await
+}
+
+/// `start` maps onto the same real `resume` mechanism. There is no separate
+/// "start" primitive in the engine; inventing one would be a parallel control
+/// system, so this is an explicit alias.
+pub async fn start_handler(State(state): State<AppState>) -> Response {
+    apply_control(&state, ControlCommand::Resume).await
+}
+
+pub async fn stop_handler(State(state): State<AppState>) -> Response {
+    apply_control(&state, ControlCommand::Stop).await
+}
+
+pub async fn kill_handler(State(state): State<AppState>) -> Response {
+    apply_control(&state, ControlCommand::Kill).await
 }

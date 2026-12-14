@@ -12,6 +12,7 @@ members = [
   "crates/binance",
   "crates/live",
   "crates/cli",
+  "crates/control",
   "crates/server",
 ]
 

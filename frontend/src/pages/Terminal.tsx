@@ -1,6 +1,19 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSnapshot } from '@/hooks/useSnapshot';
-import { Zap, RefreshCw, Activity, Layers, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { sendControl, type ControlCommand } from '@/lib/apiClient';
+import {
+  Zap,
+  RefreshCw,
+  Activity,
+  Layers,
+  AlertTriangle,
+  CheckCircle2,
+  Pause,
+  Play,
+  Square,
+  ShieldAlert,
+  type LucideIcon,
+} from 'lucide-react';
 
 const WORKING_STATUSES = ['prepared', 'submitting', 'unknown', 'new', 'partially_filled'];
 
@@ -60,6 +73,75 @@ function formatTime(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '--:--:--' : date.toISOString().slice(11, 19);
 }
 
+interface ControlBarProps {
+  paused: boolean;
+  killed: boolean;
+  stopRequested: boolean;
+  lifecycle: string;
+  monitoringSource: string;
+}
+
+/** Operator controls wired to the authenticated `/api/control/*` routes. */
+function ControlBar({ paused, killed, stopRequested, lifecycle, monitoringSource }: ControlBarProps) {
+  const [pending, setPending] = useState<ControlCommand | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const run = async (command: ControlCommand) => {
+    setPending(command);
+    setMessage(null);
+    const result = await sendControl(command);
+    setPending(null);
+    setMessage(result.ok ? `${command}: accepted` : `${command}: ${result.message ?? 'failed'}`);
+  };
+
+  const buttons: {
+    command: ControlCommand;
+    label: string;
+    Icon: LucideIcon;
+    active: boolean;
+    danger?: boolean;
+  }[] = [
+    { command: 'pause', label: 'Pause', Icon: Pause, active: paused },
+    {
+      command: 'resume',
+      label: 'Resume',
+      Icon: Play,
+      active: !paused && !killed && !stopRequested && lifecycle === 'active',
+    },
+    { command: 'stop', label: 'Stop', Icon: Square, active: stopRequested },
+    { command: 'kill', label: 'Kill', Icon: ShieldAlert, active: killed, danger: true },
+  ];
+
+  return (
+    <div className="bento-card p-3 flex flex-wrap items-center gap-2">
+      <span className="text-[10px] uppercase tracking-wider text-obsidian-white/50 mr-1">Controls</span>
+      {buttons.map(({ command, label, Icon, active, danger }) => (
+        <button
+          key={command}
+          onClick={() => run(command)}
+          disabled={pending !== null}
+          className={`flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-bold transition disabled:opacity-50 ${
+            active
+              ? danger
+                ? 'border-red-500/60 text-red-400 bg-red-500/10'
+                : 'border-obsidian-copper/60 text-obsidian-copper bg-obsidian-copper/10'
+              : 'border-obsidian-border text-obsidian-white/70 hover:text-obsidian-white hover:bg-obsidian-border'
+          }`}
+        >
+          <Icon size={12} /> {label}
+          {pending === command && <RefreshCw size={10} className="animate-spin" />}
+        </button>
+      ))}
+      <span className="text-[10px] font-mono text-obsidian-white/40 ml-auto">
+        lifecycle: {lifecycle} · source: {monitoringSource}
+      </span>
+      {message && (
+        <span className="text-[10px] font-mono text-obsidian-white/60 w-full">{message}</span>
+      )}
+    </div>
+  );
+}
+
 export default function Terminal() {
   const { snapshot, loading, error } = useSnapshot();
 
@@ -70,6 +152,8 @@ export default function Terminal() {
   const closed = snapshot?.closed_trades ?? { count: 0, realized_pnl: 0, wins: 0, losses: 0 };
   const controls = snapshot?.controls ?? { paused: false, killed: false, stop_requested: false };
   const environment = snapshot?.environment ?? 'spot_testnet';
+  const lifecycle = snapshot?.server?.lifecycle ?? 'unknown';
+  const monitoringSource = snapshot?.server?.monitoring_source ?? 'unknown';
 
   const summary = useMemo(() => {
     const working = orders.filter((order) => WORKING_STATUSES.includes(order.status)).length;
@@ -131,6 +215,13 @@ export default function Terminal() {
 
   return (
     <div className="space-y-4">
+      <ControlBar
+        paused={controls.paused}
+        killed={controls.killed}
+        stopRequested={controls.stop_requested}
+        lifecycle={lifecycle}
+        monitoringSource={monitoringSource}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-sora font-bold tracking-tight">
           Live Execution &amp; Matching Terminal
