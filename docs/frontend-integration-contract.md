@@ -4,19 +4,30 @@ Date: 2026-12-12
 Status: implemented and locally verified; the frontend itself is intentionally
 deferred.
 
-This document defines how a future user interface may read this engine without
-coupling to private Rust types and without gaining any ability to place, cancel,
-or modify an exchange order. It is a local integration contract, not a remote
-API.
+This document defines how a user interface may read this engine without coupling
+to private Rust types. The read paths are monitoring only. Command endpoints
+(mutating routes) are authenticated and route through the engine's real control
+and execution mechanisms; they are documented separately below and are never
+stubs that fabricate success.
 
 ## Boundaries
 
-- The engine exposes **no HTTP server**, socket, or network listener. A frontend
-  runs on the same machine and reads files or invokes the CLI.
-- The contract is **read-only**. There is no endpoint, command, or file that
-  submits, cancels, replaces, or amends an order. Order mutation remains an
-  operator action performed through `run`, subject to strategy, risk, and
-  exchange validation.
+- The engine embeds an HTTP/WebSocket API server (`trading-engine serve`,
+  `crates/server`). It binds **loopback (`127.0.0.1`) by default** so it is never
+  reachable from the LAN unless an operator explicitly sets `--host` /
+  `SERVER_HOST`.
+- Monitoring is read-only: `GET /api/health`, `GET /api/snapshot`,
+  `GET /snapshot.json`, and the `/ws` WebSocket stream never mutate state, the
+  journal, or control markers.
+- Every **mutating** route (`POST`/`DELETE` on orders and control) requires a
+  bearer token in `Authorization: Bearer <ENGINE_API_TOKEN>`. When
+  `ENGINE_API_TOKEN` is unset the server generates a random token and writes it to
+  `<state_dir>/.engine-api-token` (git-ignored). Requests without a valid token
+  are rejected with `401`; a server with no configured token rejects commands
+  with `503`.
+- CORS is an explicit allow-list (`ALLOWED_ORIGINS`, default the local Vite dev
+  origins `http://127.0.0.1:5173` and `http://localhost:5173`). The wildcard `*`
+  is never used, so an unrelated web page cannot read API responses.
 - The snapshot command never contacts Binance. It reads only local state.
 - Binance access is still restricted to Spot Testnet by a fixed host and an
   explicit `--environment testnet` flag on exchange-facing commands.
@@ -58,6 +69,27 @@ trading-engine snapshot [config.toml]
 | `positions` | array | Open long positions, sorted by symbol. |
 | `closed_trades` | object | Aggregate realized results. |
 | `exchange` | object | Durable exchange order metadata and reconciliation state. |
+| `server` | object | **HTTP API snapshots only.** Server uptime and the engine's real protective mode (see below). The CLI `snapshot` command omits this block. |
+
+### `server` (HTTP API snapshots only)
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `uptime_ms` | integer | Milliseconds since the API server process started. |
+| `protective_mode` | string | The engine's **actual** protection posture, never a hardcoded label (see below). |
+
+`protective_mode` values:
+
+- `ExchangeNative` — a live exchange-native stop/OCO order is resting, so a
+  position stays protected even if this process dies. The only reassuring value.
+- `ProcessPolled` — open positions are protected by the running engine process
+  polling prices and submitting market exits.
+- `ProcessPolledUnattendedUnsafe` — open positions rely on process polling but no
+  engine process currently holds the state lock. The UI must surface this as
+  unsafe, because a stop will not execute until a process restarts.
+- `NoOpenPositions` — nothing to protect (no open positions and no resting stop
+  orders).
+- `Unknown` — state could not be read, so the posture is unknown.
 
 ### `controls`
 
@@ -188,10 +220,13 @@ ts_utc,event,symbol,side,qty,price,ref_price,stop,equity,pnl,r_multiple,order_id
 
 ## Intentionally excluded
 
-- No order submission, cancellation, or amendment endpoint or command.
+- No unauthenticated mutation. Order and control routes require the bearer token
+  and route through the engine's real control/execution primitives; they never
+  return a fabricated success.
 - No production, futures, margin, leverage, borrowing, or short exposure.
 - No cross-machine coordination. Locks are local advisory locks only.
-- No exchange-native stop orders; protective exits are process-polled market
-  orders while the process runs.
+- No exchange-native stop orders are placed by the engine; protective exits are
+  process-polled market orders while the process runs (reported as
+  `ProcessPolled`, or `ProcessPolledUnattendedUnsafe` when no process is running).
 - No serving of balances fetched live from Binance. An authenticated live view
   would require a separately reviewed, read-only design.

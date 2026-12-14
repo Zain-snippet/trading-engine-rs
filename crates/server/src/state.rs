@@ -2,12 +2,19 @@ use serde_json::{json, to_value, Value};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use trading_engine_core::{now_millis, now_rfc3339};
-use trading_engine_persistence::StateStore;
+use trading_engine_persistence::{BotState, StateStore};
+
+use crate::protection;
 
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub inner: Arc<Mutex<Inner>>,
     pub state_dir: std::path::PathBuf,
+    /// CORS allow-list resolved from `ALLOWED_ORIGINS`.
+    pub allowed_origins: Vec<String>,
+    /// Bearer token required by mutating endpoints. `None` disables command
+    /// authentication, which only happens if the token resolved to empty.
+    pub api_token: Option<String>,
 }
 
 #[derive(Debug)]
@@ -15,27 +22,40 @@ pub struct Inner {
     pub start_time_ms: i64,
     pub environment: String,
     pub uptime_ms: i64,
-    pub protective_mode: String,
 }
 
 impl AppState {
     pub async fn new(config: crate::config::ServerConfig) -> anyhow::Result<Self> {
         let state_dir = config.state_dir.clone();
+        let api_token = if config.api_token.trim().is_empty() {
+            None
+        } else {
+            Some(config.api_token.clone())
+        };
         Ok(Self {
             inner: Arc::new(Mutex::new(Inner {
                 start_time_ms: now_millis(),
                 environment: "spot_testnet".into(),
                 uptime_ms: 0,
-                protective_mode: "ExchangeNative".into(),
             })),
             state_dir,
+            allowed_origins: config.allowed_origins.clone(),
+            api_token,
         })
+    }
+
+    /// Reads the persisted bot state from disk, if present. Monitoring never
+    /// mutates state, so a missing file simply starts from defaults.
+    fn load_state(&self) -> Option<(BotState, std::path::PathBuf)> {
+        let state_path = self.state_dir.join("testnet-state.json");
+        StateStore::open(&state_path)
+            .ok()
+            .map(|store| (store.state, state_path))
     }
 
     pub async fn snapshot(&self) -> serde_json::Result<Value> {
         let inner = self.inner.lock().await;
         let uptime = now_millis().saturating_sub(inner.start_time_ms);
-        let protective_mode = inner.protective_mode.clone();
         drop(inner);
 
         // Read the real state from disk
@@ -50,6 +70,10 @@ impl AppState {
             }
         };
         let state = store.state;
+
+        // Report the engine's real protection posture, never a hardcoded label.
+        let engine_running = protection::engine_process_running(&self.state_dir);
+        let protective_mode = protection::derive_protective_mode(&state, engine_running);
 
         // Build snapshot matching the frontend Snapshot type
         let mut sorted_positions: Vec<_> = state.positions.iter().collect();
@@ -179,12 +203,25 @@ impl AppState {
     }
 
     pub async fn health(&self) -> Value {
-        let inner = self.inner.lock().await;
+        let (uptime_ms, environment) = {
+            let inner = self.inner.lock().await;
+            (
+                now_millis().saturating_sub(inner.start_time_ms),
+                inner.environment.clone(),
+            )
+        };
+        let protective_mode = match self.load_state() {
+            Some((state, _)) => protection::derive_protective_mode(
+                &state,
+                protection::engine_process_running(&self.state_dir),
+            ),
+            None => protection::UNKNOWN,
+        };
         json!({
             "status": "ok",
-            "environment": inner.environment,
-            "uptime_ms": now_millis().saturating_sub(inner.start_time_ms),
-            "protective_mode": inner.protective_mode,
+            "environment": environment,
+            "uptime_ms": uptime_ms,
+            "protective_mode": protective_mode,
         })
     }
 }

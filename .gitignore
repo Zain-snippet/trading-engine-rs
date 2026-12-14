@@ -20,6 +20,7 @@ state/
 logs/
 *.log
 testnet.lock
+.engine-api-token
 
 # Local editor/OS files
 .idea/

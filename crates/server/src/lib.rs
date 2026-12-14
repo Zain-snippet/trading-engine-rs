@@ -1,5 +1,6 @@
 pub mod api;
 pub mod config;
+pub mod protection;
 pub mod state;
 pub mod ws;
 
@@ -8,36 +9,65 @@ use tracing_subscriber::prelude::*;
 use crate::config::ServerConfig;
 use crate::state::AppState;
 use axum::{
+    http::{HeaderValue, Method},
     routing::{delete, get, post},
     Router,
 };
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use tower_http::{
-    cors::{Any, CorsLayer},
+    cors::{AllowOrigin, CorsLayer},
     trace::TraceLayer,
 };
 use tracing::info;
 
 /// Builds the HTTP/WebSocket router with all `/api` routes, the
-/// `/snapshot.json` compatibility route, and permissive CORS for local
-/// development. Exposed so tests can exercise the routes without binding a
-/// socket.
+/// `/snapshot.json` compatibility route, a locked-down CORS allow-list, and
+/// bearer-token authentication on every mutating route. Exposed so tests can
+/// exercise the routes without binding a socket.
 pub fn build_router(state: AppState) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    let cors = build_cors(&state.allowed_origins);
+    let auth_state = state.clone();
 
-    Router::new()
+    // Every route that changes engine or exchange state is grouped so a single
+    // auth layer protects all of them.
+    let mutating = Router::new()
+        .route("/api/orders", post(api::place_order_handler))
+        .route("/api/orders/:id", delete(api::cancel_order_handler))
+        .route_layer(axum::middleware::from_fn_with_state(
+            auth_state,
+            api::require_bearer,
+        ));
+
+    // Read-only routes stay unauthenticated so monitoring (and the WebSocket
+    // snapshot stream) keeps working for any allowed origin.
+    let read_only = Router::new()
         .route("/api/health", get(api::health_handler))
         .route("/api/snapshot", get(api::snapshot_handler))
         .route("/snapshot.json", get(api::snapshot_handler))
-        .route("/api/orders", post(api::place_order_handler))
-        .route("/api/orders/:id", delete(api::cancel_order_handler))
-        .route("/ws", get(ws::ws_handler))
+        .route("/ws", get(ws::ws_handler));
+
+    read_only
+        .merge(mutating)
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Builds the CORS layer from the configured origin allow-list. Origins that do
+/// not parse as header values are dropped rather than failing startup. The
+/// wildcard `*` is never used.
+fn build_cors(origins: &[String]) -> CorsLayer {
+    let allowed: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|origin| origin.parse::<HeaderValue>().ok())
+        .collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(allowed))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_headers([
+            axum::http::header::CONTENT_TYPE,
+            axum::http::header::AUTHORIZATION,
+        ])
 }
 
 /// Starts the API server using configuration resolved from the environment.
@@ -45,9 +75,9 @@ pub async fn run_server() -> anyhow::Result<()> {
     run_server_with(ServerConfig::from_env()).await
 }
 
-/// Starts the API server on the port and state directories described by
-/// `config`. Binding failures (for example, the port is already in use) are
-/// returned so the CLI exits with a clear error instead of hanging.
+/// Starts the API server on the host and port described by `config`. Binding
+/// failures (for example, the port is already in use) are returned so the CLI
+/// exits with a clear error instead of hanging.
 pub async fn run_server_with(config: ServerConfig) -> anyhow::Result<()> {
     // `try_init` keeps embedded uses (tests, repeated library calls) from
     // panicking when a global subscriber already exists.
@@ -58,15 +88,54 @@ pub async fn run_server_with(config: ServerConfig) -> anyhow::Result<()> {
         .with(tracing_subscriber::fmt::layer().json())
         .try_init();
 
-    info!("Starting trading engine server on port {}", config.port);
+    // Default to loopback so the API is never exposed on a LAN unless the
+    // operator explicitly overrides `--host` / `SERVER_HOST`.
+    let addr = resolve_bind_addr(&config).await?;
 
     let app_state = AppState::new(config.clone()).await?;
+    persist_runtime_token(&config)?;
     let app = build_router(app_state);
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    info!("Server listening on {}", addr);
+    let bound = listener.local_addr().unwrap_or(addr);
+    info!("Server listening on {}", bound);
 
     axum::serve(listener, app).await?;
+    Ok(())
+}
+
+/// Resolves the socket address to bind. A bare IP is used directly; a hostname
+/// is resolved through the system resolver so `--host localhost` also works.
+async fn resolve_bind_addr(config: &ServerConfig) -> anyhow::Result<SocketAddr> {
+    let host = config.host.trim();
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(SocketAddr::new(ip, config.port));
+    }
+    let target = format!("{host}:{}", config.port);
+    let mut addrs = tokio::net::lookup_host(&target)
+        .await
+        .map_err(|error| anyhow::anyhow!("failed to resolve bind host {host:?}: {error}"))?;
+    addrs
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("bind host {host:?} resolved to no addresses"))
+}
+
+/// Writes a generated command token to a git-ignored file inside the state
+/// directory so a local client or dev proxy can pick it up, and prints it for
+/// the operator. A token supplied through `ENGINE_API_TOKEN` is left untouched.
+fn persist_runtime_token(config: &ServerConfig) -> anyhow::Result<()> {
+    if !config.api_token_generated {
+        return Ok(());
+    }
+    let token_file = config.token_file();
+    if let Some(parent) = token_file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&token_file, format!("{}\n", config.api_token))?;
+    println!(
+        "Generated command bearer token for mutating endpoints.\n  token file: {}\n  reuse it with ENGINE_API_TOKEN=<token>",
+        token_file.display()
+    );
+    info!(path = %token_file.display(), "wrote generated command bearer token");
     Ok(())
 }

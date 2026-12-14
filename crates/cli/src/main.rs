@@ -1001,9 +1001,13 @@ async fn serve_api(args: &[String]) -> AnyResult<()> {
 
     // Port precedence: `--port` flag, then the `SERVER_PORT` / `PORT`
     // environment variables (resolved by `ServerConfig::from_env`), then 8080.
+    // Host precedence: `--host` flag, then `SERVER_HOST`, then loopback.
     let mut server_config = trading_engine_server::config::ServerConfig::from_env();
     if let Some(port) = port_flag(args)? {
         server_config.port = port;
+    }
+    if let Some(host) = host_flag(args)? {
+        server_config.host = host;
     }
     // Point the API server at the same state and log directories the trading
     // loop uses so the frontend observes live, real state.
@@ -1011,10 +1015,14 @@ async fn serve_api(args: &[String]) -> AnyResult<()> {
     server_config.log_dir = config.log_dir.clone();
     server_config.config_path = config_path.clone();
 
-    println!("Starting API server on port {}...", server_config.port);
+    println!(
+        "Starting API server on {}:{}...",
+        server_config.host, server_config.port
+    );
     println!("State directory: {}", server_config.state_dir.display());
     println!("Log directory: {}", server_config.log_dir.display());
     println!("Config: {}", config_path.display());
+    println!("Command auth: mutating endpoints require the ENGINE_API_TOKEN bearer token.");
 
     trading_engine_server::run_server_with(server_config).await?;
 
@@ -1038,6 +1046,31 @@ fn port_flag(args: &[String]) -> AnyResult<Option<u16>> {
     }
 }
 
+/// Parses an optional `--host <HOST>` / `--host=<HOST>` argument. A blank value
+/// is rejected so the server never silently binds a different interface than the
+/// operator requested.
+fn host_flag(args: &[String]) -> AnyResult<Option<String>> {
+    let raw = args
+        .windows(2)
+        .find(|pair| pair[0] == "--host")
+        .map(|pair| pair[1].clone())
+        .or_else(|| {
+            args.iter()
+                .find_map(|arg| arg.strip_prefix("--host=").map(str::to_owned))
+        });
+    match raw {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                Err("invalid --host value; expected a hostname or IP address".into())
+            } else {
+                Ok(Some(trimmed.to_owned()))
+            }
+        }
+        None => Ok(None),
+    }
+}
+
 fn print_usage() {
     println!("trading-engine validate-config [config.toml]");
     println!("trading-engine doctor --environment testnet [config.toml]");
@@ -1048,7 +1081,7 @@ fn print_usage() {
     println!("trading-engine run --environment testnet [config.toml]");
     println!("trading-engine snapshot [config.toml]");
     println!("trading-engine status|pause|kill|stop|resume [config.toml]");
-    println!("trading-engine serve [config.toml] [--port PORT]");
+    println!("trading-engine serve [config.toml] [--host HOST] [--port PORT]");
 }
 
 #[cfg(test)]
@@ -1121,6 +1154,28 @@ mod tests {
         );
         assert!(port_flag(&args(&["--port", "not-a-port"])).is_err());
         assert!(port_flag(&args(&["--port", "70000"])).is_err());
+    }
+
+    #[test]
+    fn serve_host_flag_parses_and_rejects_blank_values() {
+        let args = |values: &[&str]| -> Vec<String> {
+            values.iter().map(|value| (*value).to_owned()).collect()
+        };
+        assert_eq!(host_flag(&args(&[])).unwrap(), None);
+        assert_eq!(
+            host_flag(&args(&["--host", "127.0.0.1"])).unwrap(),
+            Some("127.0.0.1".to_owned())
+        );
+        assert_eq!(
+            host_flag(&args(&["--host=0.0.0.0"])).unwrap(),
+            Some("0.0.0.0".to_owned())
+        );
+        assert_eq!(
+            host_flag(&args(&["config.toml", "--host", "localhost"])).unwrap(),
+            Some("localhost".to_owned())
+        );
+        assert!(host_flag(&args(&["--host", "   "])).is_err());
+        assert!(host_flag(&args(&["--host="])).is_err());
     }
 
     #[test]

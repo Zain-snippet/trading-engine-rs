@@ -1,11 +1,53 @@
 use crate::state::AppState;
 use axum::{
-    extract::{Json as JsonExtract, Path, State},
+    extract::{Json as JsonExtract, Path, Request, State},
     http::StatusCode,
-    response::{IntoResponse, Json},
+    middleware::Next,
+    response::{IntoResponse, Json, Response},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+/// Bearer-token guard for every mutating endpoint.
+///
+/// Untrusted web pages and LAN clients must not be able to issue commands, so
+/// the `POST`/`DELETE` routes are wrapped in this middleware. The token comes
+/// from `ENGINE_API_TOKEN` (or the generated runtime token file). A request
+/// without a matching `Authorization: Bearer <token>` header is rejected with
+/// `401`, and a server with no configured token rejects commands with `503`
+/// rather than silently allowing them.
+pub async fn require_bearer(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Some(expected) = state.api_token.as_deref().filter(|token| !token.is_empty()) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(
+                json!({"error": "command authentication is not configured; set ENGINE_API_TOKEN"}),
+            ),
+        )
+            .into_response();
+    };
+
+    let provided = request
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim);
+
+    if provided != Some(expected) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error": "missing or invalid command bearer token"})),
+        )
+            .into_response();
+    }
+
+    next.run(request).await
+}
 
 #[derive(Debug, Serialize)]
 pub struct HealthResponse {
