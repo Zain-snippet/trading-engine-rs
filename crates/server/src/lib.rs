@@ -12,7 +12,10 @@ use tracing_subscriber::prelude::*;
 use crate::config::ServerConfig;
 use crate::state::{AppState, SharedExecution};
 use axum::{
-    http::{HeaderValue, Method},
+    extract::Request,
+    http::{header, HeaderName, HeaderValue, Method},
+    middleware::Next,
+    response::Response,
     routing::{delete, get, post},
     Router,
 };
@@ -72,11 +75,54 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/*rest", axum::routing::any(api::api_not_found))
         .route("/ws", get(ws::ws_handler));
 
-    read_only
-        .merge(mutating)
-        .layer(cors)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
+    harden(
+        read_only
+            .merge(mutating)
+            .layer(cors)
+            .layer(TraceLayer::new_for_http()),
+    )
+    .with_state(state)
+}
+
+/// Response headers that are safe for both the JSON API and the hosted SPA.
+///
+/// They are deliberately scheme-independent: HSTS belongs at the TLS
+/// terminator, and a content policy that pins script sources belongs there too,
+/// because only the proxy knows the public scheme and the hashed asset names.
+/// `nosniff` keeps a browser from reinterpreting a JSON error body as markup,
+/// and the frame/opener policies stop another origin from framing the console
+/// while the operator is signed in.
+async fn harden_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+    );
+    headers.insert(
+        HeaderName::from_static("cross-origin-opener-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    response
+}
+
+/// Applies the hardening layer to a router. A router that already carries it is
+/// harmless to wrap again: every header is inserted, so the value is replaced
+/// rather than duplicated.
+fn harden<S>(app: Router<S>) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    app.layer(axum::middleware::from_fn(harden_headers))
 }
 
 /// Builds the CORS layer from the configured origin allow-list. Origins that do
@@ -172,8 +218,10 @@ fn with_static_frontend(app: Router, config: &ServerConfig) -> Router {
     info!(path = %dir.display(), "serving built frontend with SPA history fallback");
     // `fallback` (not `not_found_service`) keeps the SPA shell's `200` status:
     // `not_found_service` deliberately stamps the fallback response with `404`,
-    // which would make every deep link look like a broken page.
-    app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
+    // which would make every deep link look like a broken page. The fallback is
+    // added after `build_router`, so the hardening layer is re-applied here to
+    // cover the HTML/asset responses too.
+    harden(app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index))))
 }
 
 /// Resolves the socket address to bind. A bare IP is used directly; a hostname

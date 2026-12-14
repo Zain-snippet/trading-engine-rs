@@ -481,3 +481,32 @@ async fn unknown_api_routes_are_json_404s() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn every_api_response_carries_hardening_headers() {
+    let dir = temp_dir("api-headers");
+    let app = build_router(state_for(dir.clone()).await);
+
+    // Both a success and an error response are hardened, so a browser never
+    // sniffs a JSON error body as markup or lets another origin frame the API.
+    for (uri, expected) in [
+        ("/api/health", StatusCode::OK),
+        ("/api/definitely-not-a-route", StatusCode::NOT_FOUND),
+    ] {
+        let (status, headers, _body) = request(app.clone(), "GET", uri, None, &[]).await;
+        assert_eq!(status, expected, "{uri}");
+        assert_eq!(headers["x-content-type-options"], "nosniff", "{uri}");
+        assert_eq!(headers["x-frame-options"], "DENY", "{uri}");
+        assert_eq!(headers["referrer-policy"], "same-origin", "{uri}");
+        assert!(
+            headers.contains_key("permissions-policy"),
+            "{uri} is missing a permissions policy"
+        );
+        assert_eq!(
+            headers["cross-origin-opener-policy"], "same-origin",
+            "{uri}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(dir);
+}
