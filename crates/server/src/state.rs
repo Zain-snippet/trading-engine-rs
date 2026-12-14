@@ -34,6 +34,8 @@ pub struct AppState {
     pub api_token: Option<String>,
     /// Hosted engine used by the order routes.
     pub execution: Option<SharedExecution>,
+    /// OAuth providers and user sessions for the dashboard login flow.
+    pub auth: Arc<crate::auth::AuthState>,
 }
 
 impl fmt::Debug for AppState {
@@ -44,6 +46,7 @@ impl fmt::Debug for AppState {
             .field("allowed_origins", &self.allowed_origins)
             .field("api_token_configured", &self.api_token.is_some())
             .field("execution_hosted", &self.execution.is_some())
+            .field("auth", &self.auth)
             .finish()
     }
 }
@@ -63,6 +66,16 @@ impl AppState {
         } else {
             Some(config.api_token.clone())
         };
+        let frontend_base = config
+            .allowed_origins
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
+        let auth = Arc::new(crate::auth::AuthState::from_env(
+            &config.host,
+            config.port,
+            frontend_base,
+        ));
         Ok(Self {
             inner: Arc::new(Mutex::new(Inner {
                 start_time_ms: now_millis(),
@@ -73,6 +86,7 @@ impl AppState {
             allowed_origins: config.allowed_origins.clone(),
             api_token,
             execution: None,
+            auth,
         })
     }
 

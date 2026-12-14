@@ -24,6 +24,8 @@ serde_json.workspace = true
 uuid.workspace = true
 anyhow.workspace = true
 futures-util.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
 trading-engine-core.workspace = true
 trading-engine-persistence.workspace = true
 trading-engine-binance = { path = "../binance" }

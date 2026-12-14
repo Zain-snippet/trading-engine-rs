@@ -1,4 +1,5 @@
 pub mod api;
+pub mod auth;
 pub mod config;
 pub mod lifecycle;
 pub mod protection;
@@ -50,6 +51,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/health", get(api::health_handler))
         .route("/api/snapshot", get(api::snapshot_handler))
         .route("/snapshot.json", get(api::snapshot_handler))
+        // OAuth login is a user-identity flow, separate from the engine command
+        // token. The handlers validate their own session/state, so these routes
+        // stay outside the command-auth layer.
+        .route("/api/auth/providers", get(auth::providers_handler))
+        .route("/api/auth/me", get(auth::me_handler))
+        .route("/api/auth/logout", post(auth::logout_handler))
+        .route("/api/auth/:provider/start", get(auth::start_handler))
+        .route("/api/auth/:provider/callback", get(auth::callback_handler))
         .route("/ws", get(ws::ws_handler));
 
     read_only

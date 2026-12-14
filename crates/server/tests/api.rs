@@ -353,3 +353,41 @@ async fn server_binds_the_configured_port() {
     let _ = std::fs::remove_dir_all(dir);
     assert!(connected, "server did not bind to configured port {port}");
 }
+
+#[tokio::test]
+async fn auth_routes_report_providers_and_reject_bad_sessions() {
+    let dir = temp_dir("api-auth-oauth");
+    let app = build_router(state_for(dir.clone()).await);
+
+    let (status, body) = request_json(app.clone(), "GET", "/api/auth/providers", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let providers = body["providers"].as_array().expect("providers array");
+    assert!(providers.iter().any(|item| item["id"] == "google"));
+    assert!(providers.iter().any(|item| item["id"] == "binance"));
+
+    // Without configured OAuth client ids the start route must honestly report
+    // that login is unavailable rather than fabricating a redirect.
+    if body["auth_required"] == serde_json::Value::Bool(false) {
+        let (status, _) = request_json(app.clone(), "GET", "/api/auth/google/start", None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // An unknown provider is always a 404.
+    let (status, _) = request_json(app.clone(), "GET", "/api/auth/nope/start", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Session-protected routes reject a missing or invalid session token.
+    let (status, _) = request_json(app.clone(), "GET", "/api/auth/me", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _headers, _body) = request(
+        app.clone(),
+        "GET",
+        "/api/auth/me",
+        None,
+        &[("authorization", "Bearer not-a-session")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
