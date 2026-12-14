@@ -1,3 +1,8 @@
 # Parity fixtures must keep their checked-in bytes, including LF line endings.
 # Marking CSV fixtures as non-text prevents Git from normalizing or converting line endings.
 fixtures/*.csv -text
+
+# Shell scripts must keep LF line endings even on Windows checkouts with
+# core.autocrlf=true, otherwise `bash script.sh` fails with "\r: command not
+# found".
+*.sh text eol=lf
