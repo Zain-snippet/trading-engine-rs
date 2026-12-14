@@ -63,7 +63,7 @@ function formatTime(value: string | null | undefined): string {
 export default function Terminal() {
   const { snapshot, loading, error } = useSnapshot();
 
-  const orders = snapshot?.exchange.orders ?? [];
+  const orders = useMemo(() => snapshot?.exchange.orders ?? [], [snapshot]);
   const positions = snapshot?.positions ?? [];
   const discrepancies = snapshot?.exchange.discrepancies ?? [];
   const untracked = snapshot?.exchange.untracked_open_orders ?? [];

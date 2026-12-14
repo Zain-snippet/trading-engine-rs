@@ -5,7 +5,7 @@ const WS_URL = '/ws';
 const POLL_INTERVAL_MS = 5000;
 
 let cachedSnapshot: Snapshot | null = null;
-let listeners: Set<(snapshot: Snapshot) => void> = new Set();
+const listeners: Set<(snapshot: Snapshot) => void> = new Set();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let ws: WebSocket | null = null;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
