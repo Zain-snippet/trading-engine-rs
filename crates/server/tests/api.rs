@@ -2,7 +2,6 @@
 //! `/api/*` routes through the real router (no socket required) and verify the
 //! server binds the exact port it is configured with.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
