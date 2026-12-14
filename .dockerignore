@@ -1,0 +1,15 @@
+# Build context hygiene for the multi-stage Dockerfile.
+target/
+**/target/
+frontend/node_modules/
+frontend/dist/
+.git/
+.github/
+state/
+logs/
+*.log
+.env
+.env.*
+config.toml
+.stitch-reference/
+validation/

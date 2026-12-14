@@ -1,14 +1,63 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0E1013" />
-    <title>trading-engine-rs | Obsidian Laboratory</title>
+    <meta name="color-scheme" content="dark light" />
+    <title>TradingEngine · rule-based trading engine and dashboard</title>
+    <meta
+      name="description"
+      content="A rule-based Rust trading engine for the Binance spot testnet, with a pre-trade risk gate, an append-only journal and a live operator dashboard."
+    />
+    <meta name="robots" content="index, follow" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TradingEngine" />
+    <meta property="og:title" content="TradingEngine · a trading engine you can audit" />
+    <meta
+      property="og:description"
+      content="Deterministic signals, a pre-trade risk gate and an append-only journal, wrapped in a dashboard that reports the engine's real posture."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="TradingEngine · a trading engine you can audit" />
+    <meta
+      name="twitter:description"
+      content="Rule-based Rust execution for the Binance spot testnet, with an honest operator dashboard."
+    />
+    <script>
+      // Apply the stored theme before first paint so a light-mode operator never
+      // sees a dark flash (the React ThemeProvider takes over afterwards).
+      (function () {
+        try {
+          var stored = localStorage.getItem('trading-engine-theme');
+          var theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
+          document.documentElement.classList.toggle('light', theme === 'light');
+          document.documentElement.classList.toggle('dark', theme === 'dark');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#0E1013' : '#F8FAFC');
+        } catch (error) {
+          /* storage blocked; the default palette applies */
+        }
+      })();
+    </script>
   </head>
-  <body class="bg-obsidian-surface text-obsidian-white selection:bg-obsidian-cyan selection:text-obsidian-surface">
+  <body
+    class="bg-obsidian-surface text-obsidian-white selection:bg-obsidian-cyan selection:text-obsidian-surface"
+  >
     <div id="root"></div>
+    <noscript>
+      <div style="padding: 24px; font-family: system-ui, sans-serif">
+        <h1>TradingEngine</h1>
+        <p>
+          This dashboard is a React single-page application and needs JavaScript enabled. The API
+          itself stays reachable without it: try <code>/api/health</code> or
+          <code>/snapshot.json</code>.
+        </p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -404,6 +404,27 @@ fn show_snapshot(path: PathBuf) -> AnyResult<()> {
         .fold(0.0_f64, |total, trade| total + trade.pnl);
     let win_count = state.closed.iter().filter(|trade| trade.pnl > 0.0).count();
     let loss_count = state.closed.iter().filter(|trade| trade.pnl <= 0.0).count();
+    // Same additive newest-first slice the API server emits, so `snapshot`
+    // output and `/snapshot.json` stay shape-compatible.
+    let recent_trades: Vec<_> = state
+        .closed
+        .iter()
+        .rev()
+        .take(50)
+        .map(|trade| {
+            serde_json::json!({
+                "symbol": trade.symbol,
+                "entry_time": trade.entry_time,
+                "exit_time": trade.exit_time,
+                "entry": trade.entry,
+                "exit": trade.exit,
+                "qty": trade.qty,
+                "pnl": trade.pnl,
+                "r": trade.r,
+                "reason": trade.reason,
+            })
+        })
+        .collect();
 
     let mut sorted_orders: Vec<_> = state
         .exchange
@@ -473,6 +494,7 @@ fn show_snapshot(path: PathBuf) -> AnyResult<()> {
             "realized_pnl": realized_pnl,
             "wins": win_count,
             "losses": loss_count,
+            "recent": recent_trades,
         },
         "exchange": {
             "orders": orders,

@@ -4,19 +4,32 @@ import Terminal from './pages/Terminal';
 import Telemetry from './pages/Telemetry';
 import StrategyLab from './pages/StrategyLab';
 import PortfolioLedger from './pages/PortfolioLedger';
-import Hero from './pages/Hero';
+import Dashboard from './pages/Dashboard';
+import Landing from './pages/Landing';
+import Docs from './pages/Docs';
+import About from './pages/About';
+import Settings from './pages/Settings';
+import NotFound from './pages/NotFound';
 import Login from './pages/Login';
 import AuthCallback from './pages/AuthCallback';
 import AppLayout from './components/Layout';
+import PublicShell from './components/PublicShell';
+import Toaster from './components/Toaster';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import ThemeProvider from './context/ThemeProvider';
 import AuthProvider from './context/AuthProvider';
+import PreferencesProvider from './context/PreferencesProvider';
+import ToastProvider from './context/ToastProvider';
 import { useAuth } from './context/auth';
+import Brand from './components/Brand';
 
 function LoadingScreen() {
   return (
-    <div className="min-h-screen bg-obsidian-black text-obsidian-white font-sora flex items-center justify-center">
-      <span className="font-mono text-sm text-obsidian-white/60">Loading…</span>
+    <div className="flex min-h-screen items-center justify-center bg-obsidian-black text-obsidian-white">
+      <div className="flex flex-col items-center gap-3">
+        <Brand />
+        <span className="mono animate-pulse text-xs text-obsidian-white/50">Loading session…</span>
+      </div>
     </div>
   );
 }
@@ -40,25 +53,42 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/auth/callback" element={<AuthCallback />} />
-              <Route
-                element={
-                  <RequireAuth>
-                    <AppLayout />
-                  </RequireAuth>
-                }
-              >
-                <Route path="/" element={<Hero />} />
-                <Route path="/terminal" element={<Terminal />} />
-                <Route path="/telemetry" element={<Telemetry />} />
-                <Route path="/strategy-lab" element={<StrategyLab />} />
-                <Route path="/portfolio" element={<PortfolioLedger />} />
-              </Route>
-            </Routes>
-          </BrowserRouter>
+          <PreferencesProvider>
+            <ToastProvider>
+              <BrowserRouter>
+                <Toaster />
+                <Routes>
+                  <Route path="/login" element={<Login />} />
+                  <Route path="/auth/callback" element={<AuthCallback />} />
+
+                  {/* Public pages share a marketing shell with a footer. */}
+                  <Route element={<PublicShell />}>
+                    <Route path="/" element={<Landing />} />
+                    <Route path="/docs" element={<Docs />} />
+                    <Route path="/about" element={<About />} />
+                    <Route path="/404" element={<NotFound />} />
+                    <Route path="*" element={<NotFound />} />
+                  </Route>
+
+                  {/* Operator console. */}
+                  <Route
+                    element={
+                      <RequireAuth>
+                        <AppLayout />
+                      </RequireAuth>
+                    }
+                  >
+                    <Route path="/dashboard" element={<Dashboard />} />
+                    <Route path="/terminal" element={<Terminal />} />
+                    <Route path="/telemetry" element={<Telemetry />} />
+                    <Route path="/strategy-lab" element={<StrategyLab />} />
+                    <Route path="/portfolio" element={<PortfolioLedger />} />
+                    <Route path="/settings" element={<Settings />} />
+                  </Route>
+                </Routes>
+              </BrowserRouter>
+            </ToastProvider>
+          </PreferencesProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

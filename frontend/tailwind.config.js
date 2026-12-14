@@ -56,12 +56,30 @@ export default {
         lg: '8px',
         full: '9999px',
       },
+      boxShadow: {
+        'glow-copper': '0 0 24px -6px rgba(245, 158, 11, 0.55)',
+        'glow-cyan': '0 0 24px -6px rgba(6, 182, 212, 0.55)',
+        lift: '0 18px 36px -24px rgba(0, 0, 0, 0.65)',
+      },
+      transitionTimingFunction: {
+        spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
       animation: {
         'header-pulse': 'headerPulse 3s linear infinite',
         'circuit-trace': 'circuitTrace 2s ease-in-out infinite',
         'odometer': 'odometer 0.4s ease-out',
         'fade-in': 'fadeIn 0.3s ease-out',
         'theme-pop': 'themePop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)',
+        'page-in': 'pageIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'pop-in': 'popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both',
+        'float': 'float 7s ease-in-out infinite',
+        'drift': 'drift 18s ease-in-out infinite alternate',
+        'shimmer': 'shimmer 1.6s linear infinite',
+        'toast-in': 'toastIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'drawer-in': 'drawerIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'fade-in-up': 'fadeInUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'ping-slow': 'pingSlow 2.4s cubic-bezier(0, 0, 0.2, 1) infinite',
+        'gradient-pan': 'gradientPan 12s ease infinite',
       },
       keyframes: {
         headerPulse: {
@@ -84,6 +102,46 @@ export default {
           '0%': { transform: 'scale(0.4) rotate(-90deg)', opacity: '0' },
           '60%': { transform: 'scale(1.15) rotate(8deg)', opacity: '1' },
           '100%': { transform: 'scale(1) rotate(0deg)', opacity: '1' },
+        },
+        pageIn: {
+          '0%': { opacity: '0', transform: 'translateY(10px) scale(0.995)', filter: 'blur(2px)' },
+          '100%': { opacity: '1', transform: 'translateY(0) scale(1)', filter: 'blur(0)' },
+        },
+        popIn: {
+          '0%': { opacity: '0', transform: 'scale(0.94)' },
+          '100%': { opacity: '1', transform: 'scale(1)' },
+        },
+        float: {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-10px)' },
+        },
+        drift: {
+          '0%': { transform: 'translate3d(-2%, 0, 0) scale(1)' },
+          '100%': { transform: 'translate3d(2%, -2%, 0) scale(1.08)' },
+        },
+        shimmer: {
+          '0%': { backgroundPosition: '-500px 0' },
+          '100%': { backgroundPosition: '500px 0' },
+        },
+        toastIn: {
+          '0%': { opacity: '0', transform: 'translateY(12px) scale(0.97)' },
+          '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+        },
+        drawerIn: {
+          '0%': { opacity: '0', transform: 'translateX(-100%)' },
+          '100%': { opacity: '1', transform: 'translateX(0)' },
+        },
+        fadeInUp: {
+          '0%': { opacity: '0', transform: 'translateY(18px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        pingSlow: {
+          '0%': { transform: 'scale(1)', opacity: '0.7' },
+          '80%, 100%': { transform: 'scale(2.4)', opacity: '0' },
+        },
+        gradientPan: {
+          '0%, 100%': { backgroundPosition: '0% 50%' },
+          '50%': { backgroundPosition: '100% 50%' },
         },
       },
     },

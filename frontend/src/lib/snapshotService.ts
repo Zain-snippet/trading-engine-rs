@@ -4,12 +4,37 @@ const SNAPSHOT_URL = '/snapshot.json';
 const WS_URL = '/ws';
 const POLL_INTERVAL_MS = 5000;
 
+/**
+ * Transport health for the snapshot feed. `live` means the WebSocket is open,
+ * `polling` means HTTP polling is carrying the data, `offline` means the last
+ * fetch failed, and `connecting` is the initial state.
+ */
+export type StreamStatus = 'connecting' | 'live' | 'polling' | 'offline';
+
 let cachedSnapshot: Snapshot | null = null;
+let lastUpdateMs: number | null = null;
 const listeners: Set<(snapshot: Snapshot) => void> = new Set();
+const statusListeners: Set<(status: StreamStatus, updatedAt: number | null) => void> = new Set();
+let streamStatus: StreamStatus = 'connecting';
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let ws: WebSocket | null = null;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let isWsConnecting = false;
+
+function emitStatus(next: StreamStatus): void {
+  if (streamStatus === next) {
+    return;
+  }
+  streamStatus = next;
+  statusListeners.forEach((fn) => fn(streamStatus, lastUpdateMs));
+}
+
+function markUpdate(snapshot: Snapshot): void {
+  cachedSnapshot = snapshot;
+  lastUpdateMs = Date.now();
+  listeners.forEach((fn) => fn(snapshot));
+  statusListeners.forEach((fn) => fn(streamStatus, lastUpdateMs));
+}
 
 export function fetchSnapshot(): Promise<Snapshot> {
   return fetch(SNAPSHOT_URL, { cache: 'no-store' })
@@ -20,9 +45,17 @@ export function fetchSnapshot(): Promise<Snapshot> {
       return (await response.json()) as Snapshot;
     })
     .then((snapshot) => {
-      cachedSnapshot = snapshot;
-      listeners.forEach((fn) => fn(snapshot));
+      markUpdate(snapshot);
+      if (streamStatus !== 'live') {
+        emitStatus('polling');
+      }
       return snapshot;
+    })
+    .catch((error: unknown) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        emitStatus('offline');
+      }
+      throw error;
     });
 }
 
@@ -30,6 +63,15 @@ export function getCachedSnapshot(): Snapshot | null {
   return cachedSnapshot;
 }
 
+export function getStreamStatus(): StreamStatus {
+  return streamStatus;
+}
+
+export function getLastUpdateMs(): number | null {
+  return lastUpdateMs;
+}
+
+/** Subscribes to snapshot changes, receiving the cached value immediately. */
 export function subscribeSnapshot(onChange: (snapshot: Snapshot) => void): () => void {
   listeners.add(onChange);
   if (cachedSnapshot) {
@@ -40,48 +82,59 @@ export function subscribeSnapshot(onChange: (snapshot: Snapshot) => void): () =>
   };
 }
 
+/** Subscribes to transport-health changes. */
+export function subscribeStreamStatus(
+  onChange: (status: StreamStatus, updatedAt: number | null) => void,
+): () => void {
+  statusListeners.add(onChange);
+  onChange(streamStatus, lastUpdateMs);
+  return () => {
+    statusListeners.delete(onChange);
+  };
+}
+
 function connectWebSocket(): void {
   if (ws || isWsConnecting) return;
-  
+
   isWsConnecting = true;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const wsUrl = `${protocol}//${window.location.host}${WS_URL}`;
-  
+
   try {
     ws = new WebSocket(wsUrl);
-    
+
     ws.onopen = () => {
-      console.log('[WS] Connected to snapshot stream');
       isWsConnecting = false;
-      // Request initial snapshot on connect
+      emitStatus('live');
       ws?.send(JSON.stringify({ type: 'subscribe', channel: 'snapshot' }));
     };
-    
+
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data) as Snapshot;
         if (data && data.schema_version !== undefined) {
-          cachedSnapshot = data;
-          listeners.forEach((fn) => fn(data));
+          markUpdate(data);
         }
-      } catch (e) {
-        // Ignore non-JSON messages
+      } catch {
+        // Ignore non-JSON frames (for example keep-alive pings).
       }
     };
-    
+
     ws.onclose = () => {
-      console.log('[WS] Disconnected, scheduling reconnect');
       ws = null;
       isWsConnecting = false;
+      // Polling normally covers the gap immediately; `offline` is only reported
+      // once a poll actually fails.
+      emitStatus('polling');
       scheduleReconnect();
     };
-    
-    ws.onerror = (error) => {
-      console.warn('[WS] Error:', error);
+
+    ws.onerror = () => {
+      // `onclose` follows and schedules the reconnect.
     };
-  } catch (e) {
-    console.warn('[WS] Failed to create WebSocket:', e);
+  } catch {
     isWsConnecting = false;
+    emitStatus('polling');
     scheduleReconnect();
   }
 }
@@ -95,16 +148,15 @@ function scheduleReconnect(): void {
 }
 
 export function startSnapshotPolling(intervalMs: number = POLL_INTERVAL_MS): () => void {
-  // Start WebSocket connection
   connectWebSocket();
-  
-  // Fallback polling for environments where WS may not work
+
   if (pollTimer) {
     clearInterval(pollTimer);
   }
   pollTimer = setInterval(() => {
     fetchSnapshot().catch(() => {
-      // Silent on poll failure; last known state remains visible
+      // Silent on poll failure; the previous snapshot stays visible and the
+      // status indicator reports the degraded transport.
     });
   }, intervalMs);
   return () => {
@@ -112,7 +164,7 @@ export function startSnapshotPolling(intervalMs: number = POLL_INTERVAL_MS): () 
       clearInterval(pollTimer);
       pollTimer = null;
     }
-    // Don't close WebSocket on cleanup - let it persist across component mounts
+    // Keep the WebSocket open across component mounts; it is shared state.
   };
 }
 

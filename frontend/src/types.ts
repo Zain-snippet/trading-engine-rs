@@ -71,7 +71,14 @@ export interface Snapshot {
   controls: { paused: boolean; killed: boolean; stop_requested: boolean };
   risk: { day: string | null; day_start_equity: number | null; paused_day: string | null };
   positions: PersistedPosition[];
-  closed_trades: { count: number; realized_pnl: number; wins: number; losses: number };
+  closed_trades: {
+    count: number;
+    realized_pnl: number;
+    wins: number;
+    losses: number;
+    /** Newest-first slice (up to 50) of the persisted closed-trade journal. */
+    recent?: ClosedTrade[];
+  };
   exchange: {
     orders: Order[];
     discrepancies: { symbol: string; local_quantity: string; exchange_quantity: string; reason: string; observed_at_ms: number }[];

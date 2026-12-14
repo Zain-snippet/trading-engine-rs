@@ -80,19 +80,65 @@ The UI is a React + Tailwind + Vite dashboard consuming the Rust engine snapshot
 
 ```bash
 cd frontend
-npm install
-npm run dev      # http://localhost:5173
+npm ci
+npm run dev      # http://localhost:5173 (proxies /api and /ws to the server)
 npm run build    # Production build in /dist
 ```
 
 Pages:
-- `/` — Hero overview landing page
-- `/terminal` — Live execution terminal
-- `/telemetry` — Rust core telemetry
-- `/strategy-lab` — Strategy & backtest lab with live snapshot data
-- `/portfolio` — Portfolio and atomic ledger
 
-The frontend polls `http://localhost:5173/snapshot.json` via the `useSnapshot` hook for real-time engine state (positions, controls, PnL, orders).
+- `/` — public landing page with a live engine card and FAQ
+- `/docs` — quickstart, environment variables, auth model and API reference
+- `/about` — architecture, principles and the workspace layout
+- `/dashboard` — posture, PnL, open risk, working orders and quick controls
+- `/terminal` — order book, manual market order, control markers, closed trades
+- `/telemetry` — server facts, control flags and observed stream events
+- `/strategy-lab` — outcome statistics and an equity curve from the journal
+- `/portfolio` — positions, fills, orders and reconciliation tabs
+- `/settings` — display name, theme, protection warnings, compact tables, motion
+
+The dashboard reads `/snapshot.json` (HTTP polling) and `/ws` (live stream) and
+falls back between them; the header badge reports `live`, `polling` or
+`offline`. Pages never invent data: with no closed trades the win-rate donut,
+equity curve and trade history render explicit empty states, and a
+monitoring-only server answers order routes with `503` rather than a fake fill.
+
+Preferences (display name, protection warnings, compact tables, reduce motion)
+are persisted per identity by the API in `<STATE_DIR>/ui-settings.json`. The
+light/dark theme is a client-side preference stored in `localStorage`; the
+toggle sits at the top left of every shell and animates the switch.
+
+### Hosting the built dashboard
+
+The API server serves the built SPA itself when the dist directory exists:
+
+```bash
+cd frontend && npm ci && npm run build && cd ..
+cargo run --release -p trading-engine-cli -- serve config.toml --port 8080
+# http://127.0.0.1:8080/ — SPA shell for deep links such as /settings
+```
+
+Resolution order: `FRONTEND_DIST` if set, otherwise `frontend/dist` when it
+exists. Unknown `/api/*` routes stay JSON `404`s instead of returning HTML, and
+`FRONTEND_BASE_URL` overrides the base used for post-login redirects when the
+dashboard is served from a different public origin than the callback.
+
+### Docker
+
+```bash
+docker build -t trading-engine .
+docker run --rm -p 8080:8080 \
+  -v "$PWD/state:/app/state" \
+  -e ENGINE_API_TOKEN="$(openssl rand -hex 32)" \
+  trading-engine
+```
+
+The image builds the frontend, compiles the release binary, and sets
+`FRONTEND_DIST=/app/frontend/dist`. Persist `/app/state` (positions, journal,
+UI settings, generated token) and put TLS in front with a reverse proxy. The
+browser deliberately does not hold the command bearer token, so inject it at the
+proxy (or use the Vite dev proxy locally) if operators should press the control
+buttons from a hosted deployment.
 
 The header has an animated light/dark theme toggle on the top left; the choice
 is stored in `localStorage` and defaults to the dark obsidian palette.

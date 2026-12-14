@@ -202,6 +202,28 @@ impl AppState {
             .fold(0.0_f64, |total, trade| total + trade.pnl);
         let win_count = state.closed.iter().filter(|trade| trade.pnl > 0.0).count();
         let loss_count = state.closed.iter().filter(|trade| trade.pnl <= 0.0).count();
+        // Newest-first slice of the closed trades for the UI's trade history and
+        // equity curve. Additive field: `schema_version` stays 1 and consumers
+        // that only read the aggregates are unaffected.
+        let recent_trades: Vec<Value> = state
+            .closed
+            .iter()
+            .rev()
+            .take(50)
+            .map(|trade| {
+                json!({
+                    "symbol": trade.symbol,
+                    "entry_time": trade.entry_time,
+                    "exit_time": trade.exit_time,
+                    "entry": trade.entry,
+                    "exit": trade.exit,
+                    "qty": trade.qty,
+                    "pnl": trade.pnl,
+                    "r": trade.r,
+                    "reason": trade.reason,
+                })
+            })
+            .collect();
 
         let mut sorted_orders: Vec<_> = state
             .exchange
@@ -289,6 +311,7 @@ impl AppState {
                 "realized_pnl": realized_pnl,
                 "wins": win_count,
                 "losses": loss_count,
+                "recent": recent_trades,
             },
             "exchange": {
                 "orders": orders,

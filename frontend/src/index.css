@@ -24,6 +24,7 @@
   html {
     scrollbar-width: thin;
     scrollbar-color: rgb(var(--obsidian-border)) rgb(var(--obsidian-surface));
+    scroll-behavior: smooth;
   }
   body {
     @apply bg-obsidian-surface text-obsidian-white antialiased;
@@ -34,12 +35,26 @@
   * {
     box-sizing: border-box;
   }
+  ::selection {
+    background: #06b6d4;
+    color: #08090b;
+  }
+  :focus-visible {
+    outline: 2px solid #f59e0b;
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
 }
 
 @layer components {
   .bento-card {
     @apply relative bg-obsidian-container border border-obsidian-border rounded-lg p-4;
-    transition: background-color 350ms ease, border-color 350ms ease;
+    transition: background-color 350ms ease, border-color 350ms ease,
+      box-shadow 250ms ease, transform 250ms ease;
   }
   .bento-card::before {
     content: '+';
@@ -50,7 +65,7 @@
     height: 16px;
     border-top: 1px solid rgb(var(--obsidian-border));
     border-left: 1px solid rgb(var(--obsidian-border));
-    color: #F59E0B;
+    color: #f59e0b;
     font-size: 10px;
     font-weight: bold;
     line-height: 1;
@@ -65,17 +80,87 @@
     height: 16px;
     border-bottom: 1px solid rgb(var(--obsidian-border));
     border-right: 1px solid rgb(var(--obsidian-border));
-    color: #06B6D4;
+    color: #06b6d4;
     font-size: 10px;
     font-weight: bold;
     line-height: 1;
     pointer-events: none;
+  }
+  .bento-card-hover {
+    @apply hover:border-obsidian-copper/50 hover:-translate-y-0.5 hover:shadow-lift;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-bold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-obsidian-copper text-obsidian-black hover:shadow-glow-copper hover:brightness-105 active:scale-[0.98];
+  }
+  .btn-secondary {
+    @apply btn border border-obsidian-border bg-obsidian-container text-obsidian-white hover:border-obsidian-copper/60 hover:text-obsidian-copper active:scale-[0.98];
+  }
+  .btn-ghost {
+    @apply btn text-obsidian-white/70 hover:bg-obsidian-border/50 hover:text-obsidian-white;
+  }
+  .input {
+    @apply w-full rounded-md border border-obsidian-border bg-obsidian-surface px-3 py-2 text-sm text-obsidian-white placeholder:text-obsidian-white/30 transition-colors focus:border-obsidian-cyan/70 focus:outline-none;
+  }
+  .pill {
+    @apply inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider;
+  }
+  .surface-grid {
+    background-image: linear-gradient(
+        to right,
+        rgb(var(--obsidian-border) / 0.35) 1px,
+        transparent 1px
+      ),
+      linear-gradient(to bottom, rgb(var(--obsidian-border) / 0.35) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse at center, black 35%, transparent 78%);
+  }
+  .aurora {
+    background:
+      radial-gradient(60% 55% at 15% 10%, rgba(6, 182, 212, 0.18), transparent 70%),
+      radial-gradient(45% 45% at 85% 0%, rgba(245, 158, 11, 0.16), transparent 70%),
+      radial-gradient(55% 55% at 50% 100%, rgba(6, 182, 212, 0.08), transparent 70%);
   }
 }
 
 .mono {
   font-feature-settings: 'tnum' 1;
   font-variant-numeric: tabular-nums;
+}
+
+/* Staggered entrance. The provider adds `is-visible` when the element enters
+   the viewport; without JS it starts visible (see prefers-reduced-motion). */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.skeleton {
+  background-image: linear-gradient(
+    90deg,
+    rgb(var(--obsidian-border) / 0.35) 0%,
+    rgb(var(--obsidian-border) / 0.75) 50%,
+    rgb(var(--obsidian-border) / 0.35) 100%
+  );
+  background-size: 500px 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.6s linear infinite;
+}
+
+.hide-scrollbar {
+  scrollbar-width: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .header-pulse {
@@ -89,6 +174,59 @@
   left: -100%;
   width: 100%;
   height: 2px;
-  background: linear-gradient(90deg, transparent, #F59E0B, transparent);
+  background: linear-gradient(90deg, transparent, #f59e0b, transparent);
   animation: headerPulse 3s linear infinite;
+}
+
+@keyframes headerPulse {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes shimmer {
+  0% {
+    background-position: -500px 0;
+  }
+  100% {
+    background-position: 500px 0;
+  }
+}
+
+/* Compact tables (Preferences → Compact tables). */
+html.compact table td,
+html.compact table th {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+html.compact .bento-card {
+  padding: 0.75rem;
+}
+
+/* Operator opt-out (Preferences → Reduce motion) and OS-level preference. */
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html.reduce-motion .reveal {
+  opacity: 1;
+  transform: none;
 }

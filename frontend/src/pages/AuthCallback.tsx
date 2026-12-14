@@ -35,7 +35,7 @@ export default function AuthCallback() {
     window.history.replaceState(null, '', window.location.pathname);
 
     void refresh()
-      .then(() => navigate('/terminal', { replace: true }))
+      .then(() => navigate('/dashboard', { replace: true }))
       .catch(() => navigate('/login?error=session_verification_failed', { replace: true }));
   }, [navigate, refresh]);
 

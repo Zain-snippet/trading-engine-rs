@@ -1,7 +1,9 @@
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, LogIn, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, LogIn, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/auth';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import ThemeToggle from '@/components/ThemeToggle';
+import Brand from '@/components/Brand';
 
 function GoogleIcon() {
   return (
@@ -39,28 +41,24 @@ function BinanceIcon() {
 }
 
 export default function Login() {
+  useDocumentTitle('Sign in');
   const { user, providers, authRequired, loading, login } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const error = searchParams.get('error');
 
   if (user) {
-    return <Navigate to="/terminal" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   return (
-    <div className="min-h-screen bg-obsidian-black text-obsidian-white font-sora flex flex-col">
-      <header className="flex items-center justify-between px-4 sm:px-6 py-4">
+    <div className="flex min-h-screen flex-col bg-obsidian-black font-sans text-obsidian-white">
+      <header className="flex items-center justify-between px-4 py-4 sm:px-6">
         <div className="flex items-center gap-3">
           <ThemeToggle />
-          <div className="w-8 h-8 rounded bg-obsidian-copper flex items-center justify-center text-obsidian-black font-bold text-xs">
-            TE
-          </div>
-          <span className="font-bold text-lg tracking-tight">
-            Trading<span className="text-obsidian-cyan">Engine</span>
-          </span>
+          <Brand />
         </div>
-        <span className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-obsidian-white/50">
+        <span className="hidden items-center gap-1.5 font-mono text-[11px] text-obsidian-white/50 sm:flex">
           <ShieldCheck size={12} /> loopback · spot_testnet
         </span>
       </header>
@@ -127,7 +125,7 @@ export default function Login() {
           {!authRequired && (
             <button
               type="button"
-              onClick={() => navigate('/terminal')}
+              onClick={() => navigate('/dashboard')}
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-md bg-obsidian-copper px-4 py-2.5 text-sm font-semibold text-obsidian-black transition-transform duration-200 hover:scale-[1.01]"
             >
               Continue in local mode <ArrowRight size={15} />
@@ -138,6 +136,14 @@ export default function Login() {
             Sign-in is an identity gate for this dashboard only. Trading commands still require
             the engine bearer token configured on the server.
           </p>
+
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="mt-4 flex items-center gap-1.5 text-[11px] text-obsidian-white/45 transition-colors hover:text-obsidian-copper"
+          >
+            <ArrowLeft size={12} /> Back to home
+          </button>
         </div>
       </main>
     </div>

@@ -1,0 +1,11 @@
+# The operator dashboard is per-deployment, not a public index target.
+# Public marketing/docs routes are fine to crawl.
+User-agent: *
+Allow: /$
+Disallow: /dashboard
+Disallow: /terminal
+Disallow: /telemetry
+Disallow: /portfolio
+Disallow: /strategy-lab
+Disallow: /settings
+Disallow: /api/
