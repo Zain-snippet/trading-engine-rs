@@ -11,6 +11,7 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use trading_engine_core::now_millis;
+use trading_engine_server::auth::AuthState;
 use trading_engine_server::config::ServerConfig;
 use trading_engine_server::state::AppState;
 use trading_engine_server::{build_router, run_server_with};
@@ -37,6 +38,7 @@ fn test_config(dir: PathBuf) -> ServerConfig {
         log_dir: PathBuf::from("logs"),
         config_path: PathBuf::from("config.toml"),
         allowed_origins: vec![ALLOWED_ORIGIN.to_owned()],
+        frontend_dist: None,
         api_token: TOKEN.to_owned(),
         api_token_generated: false,
     }
@@ -388,6 +390,94 @@ async fn auth_routes_report_providers_and_reject_bad_sessions() {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn settings_round_trip_in_local_mode_and_persist_to_disk() {
+    let dir = temp_dir("api-settings");
+    let mut state = state_for(dir.clone()).await;
+    // Force local-operator mode deterministically, regardless of the developer's
+    // environment: no OAuth providers configured.
+    state.auth = std::sync::Arc::new(AuthState::with_providers(
+        Vec::new(),
+        "http://localhost:5173".to_owned(),
+        "http://127.0.0.1:8080".to_owned(),
+    ));
+    let app = build_router(state);
+
+    let (status, body) = request_json(app.clone(), "GET", "/api/settings", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["identity"]["local"], serde_json::Value::Bool(true));
+    assert_eq!(
+        body["settings"]["notify_protection"],
+        serde_json::Value::Bool(true)
+    );
+    assert!(body["settings"]["display_name"].is_null());
+
+    let (status, body) = request_json(
+        app.clone(),
+        "PUT",
+        "/api/settings",
+        Some(serde_json::json!({ "display_name": "  Ada  ", "compact_tables": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["settings"]["display_name"], "Ada");
+    assert_eq!(
+        body["settings"]["compact_tables"],
+        serde_json::Value::Bool(true)
+    );
+
+    // A fresh process boundary (new store reading the same directory) must see
+    // the persisted preference rather than defaults.
+    let mut restarted = state_for(dir.clone()).await;
+    restarted.auth = std::sync::Arc::new(AuthState::with_providers(
+        Vec::new(),
+        "http://localhost:5173".to_owned(),
+        "http://127.0.0.1:8080".to_owned(),
+    ));
+    let (status, body) = request_json(build_router(restarted), "GET", "/api/settings", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["settings"]["display_name"], "Ada");
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn settings_reject_invalid_display_names() {
+    let dir = temp_dir("api-settings-invalid");
+    let mut state = state_for(dir.clone()).await;
+    state.auth = std::sync::Arc::new(AuthState::with_providers(
+        Vec::new(),
+        "http://localhost:5173".to_owned(),
+        "http://127.0.0.1:8080".to_owned(),
+    ));
+    let app = build_router(state);
+
+    let long_name = "x".repeat(200);
+    let (status, body) = request_json(
+        app.clone(),
+        "PUT",
+        "/api/settings",
+        Some(serde_json::json!({ "display_name": long_name })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body["error"].is_string());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn unknown_api_routes_are_json_404s() {
+    let dir = temp_dir("api-404");
+    let app = build_router(state_for(dir.clone()).await);
+
+    let (status, body) = request_json(app, "GET", "/api/nope", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"], "unknown API route");
 
     let _ = std::fs::remove_dir_all(dir);
 }

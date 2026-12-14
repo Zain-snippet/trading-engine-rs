@@ -157,6 +157,22 @@ impl AuthState {
             sessions: Mutex::new(HashMap::new()),
         }
     }
+    /// Builds auth state from explicit providers. Used by tests and by
+    /// embedding applications that already resolved credentials themselves.
+    #[must_use]
+    pub fn with_providers(
+        providers: Vec<Provider>,
+        frontend_base: String,
+        redirect_base: String,
+    ) -> Self {
+        Self {
+            providers,
+            frontend_base: frontend_base.trim_end_matches('/').to_owned(),
+            redirect_base: redirect_base.trim_end_matches('/').to_owned(),
+            pending: Mutex::new(HashMap::new()),
+            sessions: Mutex::new(HashMap::new()),
+        }
+    }
 
     /// Whether at least one provider can actually complete a login.
     #[must_use]
@@ -414,6 +430,14 @@ pub async fn logout_handler(State(state): State<AppState>, headers: HeaderMap) -
 
 fn session_from_headers(state: &AppState, headers: &HeaderMap) -> Option<Session> {
     state.auth.session(session_token(headers)?)
+}
+
+/// Resolves the `(provider, subject)` identity behind a request's session
+/// bearer token. Used by the settings routes; `None` means there is no valid
+/// session for this request.
+pub(crate) fn session_identity(state: &AppState, headers: &HeaderMap) -> Option<(String, String)> {
+    let session = session_from_headers(state, headers)?;
+    Some((session.provider, session.subject))
 }
 
 fn session_token(headers: &HeaderMap) -> Option<&str> {

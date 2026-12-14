@@ -23,6 +23,9 @@ pub struct ServerConfig {
     pub log_dir: PathBuf,
     pub config_path: PathBuf,
     pub allowed_origins: Vec<String>,
+    /// Directory holding a built frontend (`index.html` + assets), served from
+    /// the same origin with SPA history fallback when present.
+    pub frontend_dist: Option<PathBuf>,
     pub api_token: String,
     /// True when [`ServerConfig::api_token`] was generated rather than supplied
     /// through the environment, so startup knows to persist it locally.
@@ -47,6 +50,7 @@ impl ServerConfig {
                 std::env::var("CONFIG_PATH").unwrap_or_else(|_| "config.toml".into()),
             ),
             allowed_origins: resolve_allowed_origins(),
+            frontend_dist: resolve_frontend_dist(),
             api_token,
             api_token_generated,
         }
@@ -130,6 +134,28 @@ fn resolve_allowed_origins_from(configured: Option<String>) -> Vec<String> {
     }
 }
 
+/// Resolves the built-frontend directory. `FRONTEND_DIST` wins when set;
+/// otherwise a checkout's own `frontend/dist` is used if it has been built.
+/// Returning `None` keeps the API in pure API mode (the Vite dev server serves
+/// the UI during development).
+fn resolve_frontend_dist() -> Option<PathBuf> {
+    frontend_dist_from(
+        std::env::var("FRONTEND_DIST").ok(),
+        PathBuf::from("frontend/dist").join("index.html").is_file(),
+    )
+}
+
+/// Pure form of [`resolve_frontend_dist`].
+fn frontend_dist_from(configured: Option<String>, default_built: bool) -> Option<PathBuf> {
+    if let Some(value) = configured {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    default_built.then(|| PathBuf::from("frontend/dist"))
+}
+
 /// Resolves the command bearer token from `ENGINE_API_TOKEN`, generating a
 /// random one when it is unset or blank. The bool reports whether the token was
 /// generated.
@@ -159,6 +185,7 @@ mod tests {
             log_dir: PathBuf::from("logs"),
             config_path: PathBuf::from("config.toml"),
             allowed_origins: vec!["http://localhost:5173".to_owned()],
+            frontend_dist: None,
             api_token: "test-token".to_owned(),
             api_token_generated: false,
         }
@@ -222,5 +249,23 @@ mod tests {
                 "https://b.example".to_owned()
             ]
         );
+    }
+
+    #[test]
+    fn frontend_dist_prefers_explicit_configuration() {
+        assert_eq!(
+            frontend_dist_from(Some(" /srv/app/ui ".to_owned()), false),
+            Some(PathBuf::from("/srv/app/ui"))
+        );
+    }
+
+    #[test]
+    fn frontend_dist_falls_back_only_when_a_build_exists() {
+        assert_eq!(frontend_dist_from(None, false), None);
+        assert_eq!(
+            frontend_dist_from(None, true),
+            Some(PathBuf::from("frontend/dist"))
+        );
+        assert_eq!(frontend_dist_from(Some("  ".to_owned()), false), None);
     }
 }

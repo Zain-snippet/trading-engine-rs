@@ -3,6 +3,7 @@ pub mod auth;
 pub mod config;
 pub mod lifecycle;
 pub mod protection;
+pub mod settings;
 pub mod state;
 pub mod ws;
 
@@ -18,9 +19,10 @@ use axum::{
 use std::net::{IpAddr, SocketAddr};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
+    services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
-use tracing::info;
+use tracing::{info, warn};
 
 /// Builds the HTTP/WebSocket router with all `/api` routes, the
 /// `/snapshot.json` compatibility route, a locked-down CORS allow-list, and
@@ -59,6 +61,15 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth::logout_handler))
         .route("/api/auth/:provider/start", get(auth::start_handler))
         .route("/api/auth/:provider/callback", get(auth::callback_handler))
+        // Per-identity dashboard preferences. These self-authorize: a valid OAuth
+        // session, or the local operator identity when no provider is configured.
+        .route(
+            "/api/settings",
+            get(settings::get_handler).put(settings::put_handler),
+        )
+        // Unknown API paths must stay JSON 404s so an SPA fallback never answers
+        // an API client with `index.html`.
+        .route("/api/*rest", axum::routing::any(api::api_not_found))
         .route("/ws", get(ws::ws_handler));
 
     read_only
@@ -78,7 +89,13 @@ fn build_cors(origins: &[String]) -> CorsLayer {
         .collect();
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed))
-        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([
             axum::http::header::CONTENT_TYPE,
             axum::http::header::AUTHORIZATION,
@@ -127,6 +144,7 @@ pub async fn run_server_with_executor(
     }
     persist_runtime_token(&config)?;
     let app = build_router(app_state);
+    let app = with_static_frontend(app, &config);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let bound = listener.local_addr().unwrap_or(addr);
@@ -134,6 +152,28 @@ pub async fn run_server_with_executor(
 
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Serves a built frontend from the same origin as the API when one is present
+/// (`FRONTEND_DIST`, or `frontend/dist` in a checkout). API and WebSocket routes
+/// are matched first, so the SPA fallback only answers page navigations.
+fn with_static_frontend(app: Router, config: &ServerConfig) -> Router {
+    let Some(dir) = config.frontend_dist.as_ref() else {
+        return app;
+    };
+    let index = dir.join("index.html");
+    if !index.is_file() {
+        warn!(
+            path = %dir.display(),
+            "frontend directory has no index.html; static hosting stays disabled"
+        );
+        return app;
+    }
+    info!(path = %dir.display(), "serving built frontend with SPA history fallback");
+    // `fallback` (not `not_found_service`) keeps the SPA shell's `200` status:
+    // `not_found_service` deliberately stamps the fallback response with `404`,
+    // which would make every deep link look like a broken page.
+    app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
 }
 
 /// Resolves the socket address to bind. A bare IP is used directly; a hostname

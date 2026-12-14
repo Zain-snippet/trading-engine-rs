@@ -36,6 +36,49 @@ pub struct AppState {
     pub execution: Option<SharedExecution>,
     /// OAuth providers and user sessions for the dashboard login flow.
     pub auth: Arc<crate::auth::AuthState>,
+    /// Persisted per-identity dashboard preferences.
+    pub ui_settings: Arc<crate::settings::UiSettingsStore>,
+}
+
+/// Top-level module, so the helpers below stay close to `AppState`.
+/// Resolves the public base URL the SPA is served from, used for OAuth
+/// redirects after login. Precedence: `FRONTEND_BASE_URL`, then the server's own
+/// origin when it serves the built UI, then the first allowed CORS origin (the
+/// Vite dev server during development).
+fn resolve_frontend_base(config: &crate::config::ServerConfig) -> String {
+    frontend_base_from(
+        std::env::var("FRONTEND_BASE_URL").ok(),
+        config.frontend_dist.is_some(),
+        &config.host,
+        config.port,
+        &config.allowed_origins,
+    )
+}
+
+fn frontend_base_from(
+    configured: Option<String>,
+    served_by_server: bool,
+    host: &str,
+    port: u16,
+    allowed_origins: &[String],
+) -> String {
+    if let Some(value) = configured {
+        let trimmed = value.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+    if served_by_server {
+        let host = match host.trim() {
+            "" | "0.0.0.0" | "::" | "[::]" => "127.0.0.1",
+            other => other,
+        };
+        return format!("http://{host}:{port}");
+    }
+    allowed_origins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned())
 }
 
 impl fmt::Debug for AppState {
@@ -47,6 +90,7 @@ impl fmt::Debug for AppState {
             .field("api_token_configured", &self.api_token.is_some())
             .field("execution_hosted", &self.execution.is_some())
             .field("auth", &self.auth)
+            .field("ui_settings", &self.ui_settings)
             .finish()
     }
 }
@@ -66,16 +110,13 @@ impl AppState {
         } else {
             Some(config.api_token.clone())
         };
-        let frontend_base = config
-            .allowed_origins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
+        let frontend_base = resolve_frontend_base(&config);
         let auth = Arc::new(crate::auth::AuthState::from_env(
             &config.host,
             config.port,
             frontend_base,
         ));
+        let ui_settings = Arc::new(crate::settings::UiSettingsStore::open(&state_dir));
         Ok(Self {
             inner: Arc::new(Mutex::new(Inner {
                 start_time_ms: now_millis(),
@@ -87,6 +128,7 @@ impl AppState {
             api_token,
             execution: None,
             auth,
+            ui_settings,
         })
     }
 
@@ -299,6 +341,60 @@ impl AppState {
                 controls.stop_requested,
                 engine_running,
             ),
+            "version": env!("CARGO_PKG_VERSION"),
+            "auth_required": self.auth.auth_available(),
+            "execution_hosted": self.execution.is_some(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frontend_base_prefers_explicit_configuration() {
+        assert_eq!(
+            frontend_base_from(
+                Some(" https://bot.example/ ".to_owned()),
+                true,
+                "0.0.0.0",
+                9000,
+                &[]
+            ),
+            "https://bot.example"
+        );
+    }
+
+    #[test]
+    fn frontend_base_uses_server_origin_when_it_serves_the_ui() {
+        assert_eq!(
+            frontend_base_from(
+                None,
+                true,
+                "0.0.0.0",
+                8080,
+                &["http://localhost:5173".to_owned()]
+            ),
+            "http://127.0.0.1:8080"
+        );
+    }
+
+    #[test]
+    fn frontend_base_falls_back_to_the_dev_origin() {
+        assert_eq!(
+            frontend_base_from(
+                None,
+                false,
+                "127.0.0.1",
+                8080,
+                &["http://localhost:5173".to_owned()]
+            ),
+            "http://localhost:5173"
+        );
+        assert_eq!(
+            frontend_base_from(None, false, "127.0.0.1", 8080, &[]),
+            "http://127.0.0.1:5173"
+        );
     }
 }

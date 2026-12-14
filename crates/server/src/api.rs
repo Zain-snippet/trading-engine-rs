@@ -78,6 +78,16 @@ pub async fn snapshot_handler(State(state): State<AppState>) -> impl IntoRespons
     }
 }
 
+/// JSON `404` for unknown `/api/*` paths. The router registers this before the
+/// SPA history fallback, so an API client never receives `index.html` with a
+/// `200` status for a typo'd endpoint.
+pub async fn api_not_found() -> impl IntoResponse {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({ "error": "unknown API route" })),
+    )
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PlaceOrderRequest {
     pub symbol: String,
