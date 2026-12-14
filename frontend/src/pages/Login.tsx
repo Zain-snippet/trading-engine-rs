@@ -58,7 +58,7 @@ export default function Login() {
           <ThemeToggle />
           <Brand />
         </div>
-        <span className="hidden items-center gap-1.5 font-mono text-[11px] text-obsidian-white/50 sm:flex">
+        <span className="hidden items-center gap-1.5 font-mono text-[11px] text-obsidian-white/65 sm:flex">
           <ShieldCheck size={12} /> loopback · spot_testnet
         </span>
       </header>
@@ -71,7 +71,7 @@ export default function Login() {
             </div>
             <div>
               <h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
-              <p className="text-xs text-obsidian-white/50">
+              <p className="text-xs text-obsidian-white/65">
                 {authRequired
                   ? 'Authentication is required to open the trading dashboard.'
                   : 'OAuth is not configured — you can continue in local operator mode.'}
@@ -80,7 +80,7 @@ export default function Login() {
           </div>
 
           {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-md border border-red-500/50 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            <div className="mt-4 flex items-start gap-2 rounded-md border border-red-500/50 bg-red-500/10 px-3 py-2 text-xs text-danger">
               <AlertTriangle size={14} className="mt-0.5 shrink-0" />
               <span className="break-words">Sign-in failed: {error}</span>
             </div>
@@ -104,10 +104,10 @@ export default function Login() {
                 {provider.configured ? (
                   <ArrowRight
                     size={15}
-                    className="text-obsidian-white/40 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-obsidian-copper"
+                    className="text-obsidian-white/65 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-obsidian-copper"
                   />
                 ) : (
-                  <span className="rounded-full border border-obsidian-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-obsidian-white/40">
+                  <span className="rounded-full border border-obsidian-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-obsidian-white/65">
                     not configured
                   </span>
                 )}
@@ -115,7 +115,7 @@ export default function Login() {
             ))}
 
             {!loading && providers.length === 0 && (
-              <p className="rounded-md border border-obsidian-border bg-obsidian-surface px-3 py-2 text-xs text-obsidian-white/50">
+              <p className="rounded-md border border-obsidian-border bg-obsidian-surface px-3 py-2 text-xs text-obsidian-white/65">
                 Could not load sign-in providers. The dashboard is still reachable in local
                 mode.
               </p>
@@ -132,7 +132,7 @@ export default function Login() {
             </button>
           )}
 
-          <p className="mt-6 text-[11px] leading-relaxed text-obsidian-white/40">
+          <p className="mt-6 text-[11px] leading-relaxed text-obsidian-white/65">
             Sign-in is an identity gate for this dashboard only. Trading commands still require
             the engine bearer token configured on the server.
           </p>
@@ -140,7 +140,7 @@ export default function Login() {
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="mt-4 flex items-center gap-1.5 text-[11px] text-obsidian-white/45 transition-colors hover:text-obsidian-copper"
+            className="mt-4 flex items-center gap-1.5 text-[11px] text-obsidian-white/65 transition-colors hover:text-obsidian-copper"
           >
             <ArrowLeft size={12} /> Back to home
           </button>

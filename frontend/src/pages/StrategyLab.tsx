@@ -146,18 +146,18 @@ export default function StrategyLab() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Strategy lab</h1>
-          <p className="mt-0.5 text-xs text-obsidian-white/45">
+          <p className="mt-0.5 text-xs text-obsidian-white/65">
             Outcome statistics computed from the persisted closed-trade journal. Nothing here is
             simulated or back-filled.
           </p>
         </div>
-        <span className="pill border-obsidian-border text-obsidian-white/45">
+        <span className="pill border-obsidian-border text-obsidian-white/65">
           <FlaskConical size={11} /> live journal
         </span>
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-danger">
           Snapshot unavailable: {error}
         </div>
       )}
@@ -208,7 +208,7 @@ export default function StrategyLab() {
           <div className="bento-card flex h-[22rem] flex-col p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Cumulative realized PnL</h2>
-              <span className="text-[10px] text-obsidian-white/35">
+              <span className="text-[10px] text-obsidian-white/65">
                 {trades.length > 0 ? `${trades.length} trades` : 'no trades'}
               </span>
             </div>
@@ -228,7 +228,7 @@ export default function StrategyLab() {
           <div className="bento-card p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Trade history</h2>
-              {sampleNote && <span className="text-[10px] text-obsidian-white/35">{sampleNote}</span>}
+              {sampleNote && <span className="text-[10px] text-obsidian-white/65">{sampleNote}</span>}
             </div>
             {trades.length === 0 ? (
               <EmptyState
@@ -240,7 +240,7 @@ export default function StrategyLab() {
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[640px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                       <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                       <th className="pb-1.5 pr-3 text-right font-semibold">Entry</th>
                       <th className="pb-1.5 pr-3 text-right font-semibold">Exit</th>
@@ -264,7 +264,7 @@ export default function StrategyLab() {
                         <td className="py-2 pr-3 text-right">
                           {trade.r == null ? '—' : trade.r.toFixed(2)}
                         </td>
-                        <td className="py-2 pr-3 font-sans text-obsidian-white/55">{trade.reason}</td>
+                        <td className="py-2 pr-3 font-sans text-obsidian-white/65">{trade.reason}</td>
                         <td
                           className={cn(
                             'py-2 pr-3 text-right font-bold',
@@ -273,7 +273,7 @@ export default function StrategyLab() {
                         >
                           {signedMoney(trade.pnl)}
                         </td>
-                        <td className="py-2 text-right text-obsidian-white/40">
+                        <td className="py-2 text-right text-obsidian-white/65">
                           {timeAgo(trade.exit_time)}
                         </td>
                       </tr>
@@ -293,21 +293,21 @@ export default function StrategyLab() {
               <div className="flex-1 space-y-2 text-[11px]">
                 <div className="flex items-center gap-2">
                   <ArrowUpRight size={12} className="text-obsidian-cyan" />
-                  <span className="text-obsidian-white/50">Avg win</span>
+                  <span className="text-obsidian-white/65">Avg win</span>
                   <span className="mono ml-auto font-semibold">
                     {stats.avgWin == null ? '—' : money(stats.avgWin)}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <ArrowDownRight size={12} className="text-obsidian-copper" />
-                  <span className="text-obsidian-white/50">Avg loss</span>
+                  <span className="text-obsidian-white/65">Avg loss</span>
                   <span className="mono ml-auto font-semibold">
                     {stats.avgLoss == null ? '—' : money(stats.avgLoss)}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 border-t border-obsidian-border/50 pt-2">
-                  <Scale size={12} className="text-obsidian-white/35" />
-                  <span className="text-obsidian-white/50">Avg R</span>
+                  <Scale size={12} className="text-obsidian-white/65" />
+                  <span className="text-obsidian-white/65">Avg R</span>
                   <span className="mono ml-auto font-semibold">
                     {stats.avgR == null ? '—' : stats.avgR.toFixed(2)}
                   </span>
@@ -319,7 +319,7 @@ export default function StrategyLab() {
           <div className="bento-card p-4">
             <h2 className="text-sm font-bold">Exit reasons</h2>
             {Object.keys(stats.reasons).length === 0 ? (
-              <p className="mt-2 text-[11px] text-obsidian-white/35">
+              <p className="mt-2 text-[11px] text-obsidian-white/65">
                 No exits recorded yet.
               </p>
             ) : (
@@ -331,8 +331,8 @@ export default function StrategyLab() {
                     return (
                       <div key={reason}>
                         <div className="flex justify-between text-[10px]">
-                          <span className="text-obsidian-white/60">{reason}</span>
-                          <span className="mono text-obsidian-white/45">{count}</span>
+                          <span className="text-obsidian-white/65">{reason}</span>
+                          <span className="mono text-obsidian-white/65">{count}</span>
                         </div>
                         <div className="mt-0.5 h-1 overflow-hidden rounded bg-obsidian-surface">
                           <div
@@ -349,29 +349,29 @@ export default function StrategyLab() {
 
           <div className="bento-card p-4">
             <h2 className="text-sm font-bold">Sizing rules</h2>
-            <p className="mt-1 text-[10px] leading-relaxed text-obsidian-white/40">
+            <p className="mt-1 text-[10px] leading-relaxed text-obsidian-white/65">
               Read from the config the server loaded, not from this page: each position stores the ATR
               it was sized with, so the numbers are checkable.
             </p>
-            <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-obsidian-white/55">
+            <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-obsidian-white/65">
               <li>· Entry on a channel breakout (`entry_n` bars), exit on the shorter channel.</li>
               <li>· Stop at `stop_mult × ATR`, so risk per unit is known before entry.</li>
               <li>· Quantity sized so that risk ≈ `risk_per_trade` of equity.</li>
               <li>· New entries stop for the day at `daily_loss_cap`.</li>
             </ul>
-            <p className="mono mt-2 truncate text-[10px] text-obsidian-white/30" title={snapshot?.config_path}>
+            <p className="mono mt-2 truncate text-[10px] text-obsidian-white/65" title={snapshot?.config_path}>
               {snapshot?.config_path ?? 'config path unavailable'}
             </p>
           </div>
 
           <div className="bento-card p-4">
             <h2 className="text-sm font-bold">Not computed</h2>
-            <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-obsidian-white/40">
+            <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-obsidian-white/65">
               <li>· Sharpe and Sortino — the engine does not track a returns series.</li>
               <li>· Backtests — this page reflects executed trades only.</li>
               <li>· Maximum drawdown — needs an equity series, not realized PnL alone.</li>
             </ul>
-            <p className="mt-2 border-t border-obsidian-border/50 pt-2 text-[10px] leading-relaxed text-obsidian-white/30">
+            <p className="mt-2 border-t border-obsidian-border/50 pt-2 text-[10px] leading-relaxed text-obsidian-white/65">
               Statistics over fewer than ~20 trades are not meaningful. Treat early numbers as
               bookkeeping, not evidence of edge.
             </p>

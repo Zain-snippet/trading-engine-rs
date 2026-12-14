@@ -23,13 +23,13 @@ export default function EmptyState({
       )}
     >
       {icon && (
-        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-obsidian-border bg-obsidian-surface text-obsidian-white/40">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-obsidian-border bg-obsidian-surface text-obsidian-white/65">
           {icon}
         </div>
       )}
       <p className="text-sm font-semibold text-obsidian-white/80">{title}</p>
       {description && (
-        <p className="max-w-xs text-xs leading-relaxed text-obsidian-white/45">{description}</p>
+        <p className="max-w-xs text-xs leading-relaxed text-obsidian-white/65">{description}</p>
       )}
       {action && <div className="mt-1">{action}</div>}
     </div>

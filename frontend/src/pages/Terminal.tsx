@@ -45,7 +45,7 @@ function statusClass(status: string): string {
       return 'text-obsidian-white/80 border-obsidian-border bg-obsidian-surface/60';
     case 'prepared':
     case 'submitting':
-      return 'text-obsidian-white/60 border-obsidian-border bg-obsidian-surface/40';
+      return 'text-obsidian-white/65 border-obsidian-border bg-obsidian-surface/40';
     case 'rejected':
     case 'canceled':
     case 'expired':
@@ -239,7 +239,7 @@ export default function Terminal() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Execution terminal</h1>
-          <p className="mt-0.5 text-xs text-obsidian-white/45">
+          <p className="mt-0.5 text-xs text-obsidian-white/65">
             Orders the engine prepared, submitted and reconciled, plus the raw control markers.
           </p>
         </div>
@@ -248,7 +248,7 @@ export default function Terminal() {
             className={cn(
               'pill',
               controls.killed
-                ? 'border-red-500/50 text-red-400'
+                ? 'border-red-500/50 text-danger'
                 : controls.paused || controls.stop_requested
                   ? 'border-obsidian-copper/50 text-obsidian-copper'
                   : 'border-obsidian-cyan/50 text-obsidian-cyan',
@@ -256,13 +256,13 @@ export default function Terminal() {
           >
             <Zap size={10} /> {statusText}
           </span>
-          <span className="pill border-obsidian-border text-obsidian-white/50">{lifecycle}</span>
-          <span className="pill border-obsidian-border text-obsidian-white/50">{monitoringSource}</span>
+          <span className="pill border-obsidian-border text-obsidian-white/65">{lifecycle}</span>
+          <span className="pill border-obsidian-border text-obsidian-white/65">{monitoringSource}</span>
         </div>
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+        <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-danger">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
           <span>
             Snapshot unavailable: {error}. Values below are from the last successful snapshot.
@@ -314,7 +314,7 @@ export default function Terminal() {
                 <div className="relative">
                   <Search
                     size={13}
-                    className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-obsidian-white/30"
+                    className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-obsidian-white/65"
                   />
                   <input
                     value={filter}
@@ -334,7 +334,7 @@ export default function Terminal() {
                         'rounded px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors',
                         statusFilter === option
                           ? 'bg-obsidian-copper/15 text-obsidian-copper'
-                          : 'text-obsidian-white/45 hover:text-obsidian-white',
+                          : 'text-obsidian-white/65 hover:text-obsidian-white',
                       )}
                     >
                       {option}
@@ -372,7 +372,7 @@ export default function Terminal() {
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                       <th className="pb-1.5 pr-3 font-semibold">Client id</th>
                       <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                       <th className="pb-1.5 pr-3 font-semibold">Side</th>
@@ -389,7 +389,7 @@ export default function Terminal() {
                         className="border-b border-obsidian-border/20 transition-colors hover:bg-obsidian-border/20"
                       >
                         <td
-                          className="py-2 pr-3 text-obsidian-white/55"
+                          className="py-2 pr-3 text-obsidian-white/65"
                           title={order.client_order_id}
                         >
                           {shortId(order.client_order_id, 14)}
@@ -425,7 +425,7 @@ export default function Terminal() {
                                   ? 'Cancel through the hosted engine'
                                   : 'No hosted engine: cancels answer 503'
                               }
-                              className="inline-flex items-center gap-1 rounded border border-obsidian-border px-1.5 py-0.5 text-[10px] font-bold text-obsidian-white/55 transition-colors hover:border-red-500/50 hover:text-red-400 disabled:opacity-40"
+                              className="inline-flex items-center gap-1 rounded border border-obsidian-border px-1.5 py-0.5 text-[10px] font-bold text-obsidian-white/65 transition-colors hover:border-red-500/50 hover:text-danger disabled:opacity-40"
                             >
                               {cancelling === order.client_order_id ? (
                                 <RefreshCw size={10} className="animate-spin" />
@@ -435,7 +435,7 @@ export default function Terminal() {
                               cancel
                             </button>
                           ) : (
-                            <span className="text-obsidian-white/20">—</span>
+                            <span className="text-obsidian-white/65">—</span>
                           )}
                         </td>
                       </tr>
@@ -464,21 +464,21 @@ export default function Terminal() {
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold">{position.symbol}</span>
-                        <span className="mono text-[11px] text-obsidian-white/60">
+                        <span className="mono text-[11px] text-obsidian-white/65">
                           qty {position.quantity.toFixed(4)}
                         </span>
                       </div>
                       <dl className="mt-1.5 grid grid-cols-3 gap-2 text-[10px]">
                         <div>
-                          <dt className="uppercase tracking-wider text-obsidian-white/35">Entry</dt>
+                          <dt className="uppercase tracking-wider text-obsidian-white/65">Entry</dt>
                           <dd className="mono text-obsidian-white/75">{money(position.entry_price)}</dd>
                         </div>
                         <div>
-                          <dt className="uppercase tracking-wider text-obsidian-white/35">Stop</dt>
+                          <dt className="uppercase tracking-wider text-obsidian-white/65">Stop</dt>
                           <dd className="mono text-obsidian-cyan">{money(position.stop_price)}</dd>
                         </div>
                         <div>
-                          <dt className="uppercase tracking-wider text-obsidian-white/35">Risk</dt>
+                          <dt className="uppercase tracking-wider text-obsidian-white/65">Risk</dt>
                           <dd className="mono text-obsidian-white/75">{money(position.risk_quote)}</dd>
                         </div>
                       </dl>
@@ -490,7 +490,7 @@ export default function Terminal() {
 
             <div className="bento-card p-4">
               <h2 className="text-sm font-bold">Executed notional</h2>
-              <p className="mt-0.5 text-[10px] text-obsidian-white/35">
+              <p className="mt-0.5 text-[10px] text-obsidian-white/65">
                 Largest filled orders in the tracked book
               </p>
               {barOrders.length === 0 ? (
@@ -507,7 +507,7 @@ export default function Terminal() {
                     return (
                       <div key={order.client_order_id} className="text-[11px]">
                         <div className="mb-0.5 flex justify-between gap-2">
-                          <span className="truncate text-obsidian-white/60">
+                          <span className="truncate text-obsidian-white/65">
                             <span
                               className={cn(
                                 'font-bold',
@@ -543,7 +543,7 @@ export default function Terminal() {
         <div className="space-y-4 xl:col-span-4">
           <div className="bento-card p-4">
             <h2 className="text-sm font-bold">Controls</h2>
-            <p className="mt-0.5 text-[10px] leading-relaxed text-obsidian-white/40">
+            <p className="mt-0.5 text-[10px] leading-relaxed text-obsidian-white/65">
               Writes the same PAUSE / STOP / KILL markers the CLI uses. Requires the command bearer
               token on the server.
             </p>
@@ -557,7 +557,7 @@ export default function Terminal() {
                   className={cn(
                     'flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-xs font-bold transition-all active:scale-[0.98] disabled:opacity-40',
                     danger
-                      ? 'border-red-500/40 text-red-300 hover:bg-red-500/10'
+                      ? 'border-red-500/40 text-danger hover:bg-red-500/10'
                       : 'border-obsidian-border text-obsidian-white/70 hover:border-obsidian-copper/60 hover:text-obsidian-copper',
                   )}
                 >
@@ -577,11 +577,11 @@ export default function Terminal() {
                 ['stop_requested', controls.stop_requested],
               ].map(([label, active]) => (
                 <div key={String(label)} className="flex items-center justify-between">
-                  <dt className="font-mono text-obsidian-white/40">{label}</dt>
+                  <dt className="font-mono text-obsidian-white/65">{label}</dt>
                   <dd
                     className={cn(
                       'mono font-bold',
-                      active ? 'text-obsidian-copper' : 'text-obsidian-white/35',
+                      active ? 'text-obsidian-copper' : 'text-obsidian-white/65',
                     )}
                   >
                     {active ? 'ACTIVE' : 'clear'}
@@ -599,16 +599,16 @@ export default function Terminal() {
                   'pill',
                   executionHosted
                     ? 'border-obsidian-cyan/40 text-obsidian-cyan'
-                    : 'border-obsidian-border text-obsidian-white/40',
+                    : 'border-obsidian-border text-obsidian-white/65',
                 )}
               >
                 {executionHosted ? 'engine hosted' : 'monitoring only'}
               </span>
             </div>
-            <p className="mt-1 text-[10px] leading-relaxed text-obsidian-white/40">
-              Sends <code className="text-obsidian-white/60">POST /api/orders</code>. Without a hosted
+            <p className="mt-1 text-[10px] leading-relaxed text-obsidian-white/65">
+              Sends <code className="text-obsidian-white/65">POST /api/orders</code>. Without a hosted
               engine the server answers{' '}
-              <code className="text-obsidian-white/60">503</code> and nothing is fabricated.
+              <code className="text-obsidian-white/65">503</code> and nothing is fabricated.
             </p>
             <form
               className="mt-3 space-y-2"
@@ -619,7 +619,7 @@ export default function Terminal() {
             >
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
-                  <span className="mb-0.5 block text-[9px] uppercase tracking-wider text-obsidian-white/35">
+                  <span className="mb-0.5 block text-[9px] uppercase tracking-wider text-obsidian-white/65">
                     Symbol
                   </span>
                   <select
@@ -635,7 +635,7 @@ export default function Terminal() {
                   </select>
                 </label>
                 <label className="block">
-                  <span className="mb-0.5 block text-[9px] uppercase tracking-wider text-obsidian-white/35">
+                  <span className="mb-0.5 block text-[9px] uppercase tracking-wider text-obsidian-white/65">
                     Quantity
                   </span>
                   <input
@@ -660,7 +660,7 @@ export default function Terminal() {
                         ? option === 'BUY'
                           ? 'border-obsidian-cyan/60 bg-obsidian-cyan/10 text-obsidian-cyan'
                           : 'border-obsidian-copper/60 bg-obsidian-copper/10 text-obsidian-copper'
-                        : 'border-obsidian-border text-obsidian-white/45 hover:text-obsidian-white',
+                        : 'border-obsidian-border text-obsidian-white/65 hover:text-obsidian-white',
                     )}
                   >
                     {option}
@@ -685,7 +685,7 @@ export default function Terminal() {
                 Submit {side} market order
               </button>
             </form>
-            <p className="mt-2 text-[10px] leading-relaxed text-obsidian-white/30">
+            <p className="mt-2 text-[10px] leading-relaxed text-obsidian-white/65">
               Only MARKET orders exist in this engine; a limit order is refused instead of being
               downgraded. Buys respect the pause and kill markers.
             </p>
@@ -704,18 +704,18 @@ export default function Terminal() {
                   >
                     <div className="flex justify-between gap-2">
                       <span className="font-semibold">{item.symbol}</span>
-                      <span className="text-obsidian-white/40">
+                      <span className="text-obsidian-white/65">
                         {timeAgo(new Date(item.observed_at_ms).toISOString())}
                       </span>
                     </div>
-                    <div className="mono text-[10px] text-obsidian-white/55">
+                    <div className="mono text-[10px] text-obsidian-white/65">
                       local {item.local_quantity} · exchange {item.exchange_quantity}
                     </div>
                     <div className="text-[10px] text-obsidian-copper/90">{item.reason}</div>
                   </div>
                 ))}
                 {untracked.map((id) => (
-                  <div key={id} className="mono truncate text-[10px] text-obsidian-white/60">
+                  <div key={id} className="mono truncate text-[10px] text-obsidian-white/65">
                     untracked order {id}
                   </div>
                 ))}
@@ -725,7 +725,7 @@ export default function Terminal() {
 
           <div className="bento-card p-4">
             <h2 className="text-sm font-bold">Closed trades</h2>
-            <p className="mt-0.5 text-[10px] text-obsidian-white/35">
+            <p className="mt-0.5 text-[10px] text-obsidian-white/65">
               Newest first · from the persisted journal
             </p>
             {(closed.recent ?? []).length === 0 ? (
@@ -742,7 +742,7 @@ export default function Terminal() {
                     className="flex items-center justify-between gap-2 rounded border border-obsidian-border/40 px-2 py-1 text-[10px]"
                   >
                     <span className="font-semibold">{trade.symbol}</span>
-                    <span className="text-obsidian-white/40">{trade.reason}</span>
+                    <span className="text-obsidian-white/65">{trade.reason}</span>
                     <span
                       className={cn(
                         'mono font-bold',

@@ -82,7 +82,7 @@ export default function Settings() {
         <div className="bento-card p-6 text-center">
           <KeyRound size={26} className="mx-auto mb-2 text-obsidian-copper" />
           <h1 className="text-lg font-bold">Sign in to manage settings</h1>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-obsidian-white/50">
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-obsidian-white/65">
             This deployment requires OAuth. Your display name and preferences are stored per identity,
             so they need a signed-in session.
           </p>
@@ -98,7 +98,7 @@ export default function Settings() {
     <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Settings</h1>
-        <p className="mt-0.5 text-xs text-obsidian-white/45">
+        <p className="mt-0.5 text-xs text-obsidian-white/65">
           Profile, appearance and dashboard preferences. Preferences are persisted by the API, not just
           this browser.
         </p>
@@ -115,7 +115,7 @@ export default function Settings() {
           <UserRound size={15} className="text-obsidian-cyan" />
           <h2 className="text-sm font-bold">Profile</h2>
           {identity?.local && (
-            <span className="pill border-obsidian-border text-obsidian-white/45">local mode</span>
+            <span className="pill border-obsidian-border text-obsidian-white/65">local mode</span>
           )}
         </div>
 
@@ -138,8 +138,8 @@ export default function Settings() {
                 {displayName}
                 {user && <BadgeCheck size={13} className="text-obsidian-cyan" />}
               </div>
-              <div className="text-[11px] text-obsidian-white/45">{providerLabel}</div>
-              <div className="mt-0.5 text-[10px] text-obsidian-white/30">
+              <div className="text-[11px] text-obsidian-white/65">{providerLabel}</div>
+              <div className="mt-0.5 text-[10px] text-obsidian-white/65">
                 {user?.email ?? identity?.subject ?? 'no session'}
               </div>
             </div>
@@ -152,7 +152,7 @@ export default function Settings() {
               void persistName();
             }}
           >
-            <label htmlFor="display-name" className="text-[10px] font-semibold uppercase tracking-wider text-obsidian-white/40">
+            <label htmlFor="display-name" className="text-[10px] font-semibold uppercase tracking-wider text-obsidian-white/65">
               Display name
             </label>
             <div className="mt-1 flex gap-2">
@@ -175,7 +175,7 @@ export default function Settings() {
                 <Save size={13} /> Save
               </button>
             </div>
-            <p className="mt-1.5 text-[10px] text-obsidian-white/30">
+            <p className="mt-1.5 text-[10px] text-obsidian-white/65">
               Shows in the sidebar and header. Leave empty to fall back to your OAuth profile name.
             </p>
           </form>
@@ -205,14 +205,14 @@ export default function Settings() {
               >
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-2 text-xs font-semibold">
-                    <option.Icon size={14} className={active ? 'text-obsidian-copper' : 'text-obsidian-white/50'} />
+                    <option.Icon size={14} className={active ? 'text-obsidian-copper' : 'text-obsidian-white/65'} />
                     {option.label}
                   </span>
                   {active && (
                     <span className="pill border-obsidian-copper/50 text-obsidian-copper">active</span>
                   )}
                 </div>
-                <p className="mt-0.5 text-[10px] text-obsidian-white/40">{option.description}</p>
+                <p className="mt-0.5 text-[10px] text-obsidian-white/65">{option.description}</p>
                 <div className="mt-2 flex gap-1">
                   <span className="h-6 flex-1 rounded" style={{ background: option.swatch }} />
                   <span className="h-6 w-8 rounded bg-obsidian-cyan/70" />
@@ -222,7 +222,7 @@ export default function Settings() {
             );
           })}
         </div>
-        <p className="mt-3 flex items-center gap-1.5 text-[10px] text-obsidian-white/30">
+        <p className="mt-3 flex items-center gap-1.5 text-[10px] text-obsidian-white/65">
           <Monitor size={11} /> The choice is stored in this browser and recolors every page instantly.
         </p>
       </section>
@@ -231,7 +231,7 @@ export default function Settings() {
         <div className="flex items-center gap-2">
           <Sparkles size={15} className="text-obsidian-cyan" />
           <h2 className="text-sm font-bold">Preferences</h2>
-          {saving && <span className="text-[10px] text-obsidian-white/35">saving…</span>}
+          {saving && <span className="text-[10px] text-obsidian-white/65">saving…</span>}
         </div>
         <div className="mt-3 space-y-2">
           <Toggle
@@ -256,7 +256,7 @@ export default function Settings() {
             disabled={saving}
           />
         </div>
-        <div className="mt-3 flex items-start gap-2 rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2 text-[10px] leading-relaxed text-obsidian-white/40">
+        <div className="mt-3 flex items-start gap-2 rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2 text-[10px] leading-relaxed text-obsidian-white/65">
           <BellRing size={12} className="mt-0.5 shrink-0" />
           Preferences are stored on the server under your identity, so they follow the operator rather
           than the browser. Local operator mode stores them under <code>local:operator</code>.
@@ -270,24 +270,24 @@ export default function Settings() {
         </div>
         <dl className="mt-3 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
           <div className="rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2">
-            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/35">Provider</dt>
+            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/65">Provider</dt>
             <dd className="mt-0.5 text-obsidian-white/75">{providerLabel}</dd>
           </div>
           <div className="rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2">
-            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/35">Session expires</dt>
+            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/65">Session expires</dt>
             <dd className="mt-0.5 text-obsidian-white/75">
               {expires ? expires.toLocaleString() : 'no OAuth session'}
             </dd>
           </div>
           <div className="rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2">
-            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/35">Identity key</dt>
-            <dd className="mt-0.5 truncate font-mono text-obsidian-white/60">
+            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/65">Identity key</dt>
+            <dd className="mt-0.5 truncate font-mono text-obsidian-white/65">
               {identity?.subject ?? '—'}
             </dd>
           </div>
           <div className="rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2">
-            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/35">Command auth</dt>
-            <dd className="mt-0.5 text-obsidian-white/60">
+            <dt className="text-[9px] uppercase tracking-wider text-obsidian-white/65">Command auth</dt>
+            <dd className="mt-0.5 text-obsidian-white/65">
               separate bearer token (server-side)
             </dd>
           </div>
@@ -305,7 +305,7 @@ export default function Settings() {
             <button
               type="button"
               onClick={() => void logout()}
-              className="btn border border-red-500/40 text-red-300 hover:bg-red-500/10"
+              className="btn border border-red-500/40 text-danger hover:bg-red-500/10"
             >
               <LogOut size={13} /> Sign out
             </button>
@@ -315,7 +315,7 @@ export default function Settings() {
             </Link>
           )}
         </div>
-        <p className="mt-3 text-[10px] leading-relaxed text-obsidian-white/30">
+        <p className="mt-3 text-[10px] leading-relaxed text-obsidian-white/65">
           Signing in is an identity gate for this dashboard. It does not grant the command bearer token,
           and signing out revokes only this session.
         </p>

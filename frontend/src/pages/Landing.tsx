@@ -120,10 +120,10 @@ function LiveCard() {
     <div className="bento-card relative overflow-hidden p-5">
       <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-obsidian-cyan/10 blur-2xl" />
       <div className="flex items-center justify-between">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-obsidian-white/45">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-obsidian-white/65">
           Live engine
         </span>
-        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/60">
+        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/65">
           <StatusDot tone={error ? 'danger' : tone} pulse={!error} />
           {error ? 'offline' : loading ? 'connecting' : lifecycle}
         </span>
@@ -131,15 +131,15 @@ function LiveCard() {
 
       <div className="mt-4 grid grid-cols-2 gap-3 text-left">
         <div>
-          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/35">Environment</div>
+          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/65">Environment</div>
           <div className="mono mt-1 text-sm font-semibold">{snapshot?.environment ?? '—'}</div>
         </div>
         <div>
-          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/35">Open positions</div>
+          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/65">Open positions</div>
           <div className="mono mt-1 text-sm font-semibold">{positions}</div>
         </div>
         <div>
-          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/35">Realized PnL</div>
+          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/65">Realized PnL</div>
           <AnimatedNumber
             value={pnl}
             prefix={pnl >= 0 ? '+$' : '−$'}
@@ -148,14 +148,14 @@ function LiveCard() {
           />
         </div>
         <div>
-          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/35">Paused / killed</div>
+          <div className="text-[9px] uppercase tracking-[0.16em] text-obsidian-white/65">Paused / killed</div>
           <div className="mono mt-1 text-sm font-semibold">
             {controls ? `${controls.paused ? 'yes' : 'no'} / ${controls.killed ? 'yes' : 'no'}` : '—'}
           </div>
         </div>
       </div>
 
-      <div className="mt-4 flex items-center justify-between border-t border-obsidian-border/60 pt-3 text-[10px] text-obsidian-white/40">
+      <div className="mt-4 flex items-center justify-between border-t border-obsidian-border/60 pt-3 text-[10px] text-obsidian-white/65">
         <span className="flex items-center gap-1.5">
           <FileJson2 size={11} /> schema v{snapshot?.schema_version ?? 1}
         </span>
@@ -180,13 +180,13 @@ function CopyBlock() {
   return (
     <div className="overflow-hidden rounded-lg border border-obsidian-border bg-obsidian-surface">
       <div className="flex items-center justify-between border-b border-obsidian-border/70 px-3 py-2">
-        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-obsidian-white/45">
+        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-obsidian-white/65">
           <Terminal size={12} /> quickstart
         </span>
         <button
           type="button"
           onClick={copy}
-          className="flex items-center gap-1 rounded border border-obsidian-border px-2 py-1 text-[10px] font-semibold text-obsidian-white/60 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
+          className="flex items-center gap-1 rounded border border-obsidian-border px-2 py-1 text-[10px] font-semibold text-obsidian-white/65 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
         >
           {copied ? <Check size={11} /> : <Copy size={11} />}
           {copied ? 'copied' : 'copy'}
@@ -217,7 +217,7 @@ function Faq() {
               <ChevronDown
                 size={15}
                 className={cn(
-                  'shrink-0 text-obsidian-white/40 transition-transform duration-300',
+                  'shrink-0 text-obsidian-white/65 transition-transform duration-300',
                   expanded && 'rotate-180 text-obsidian-copper',
                 )}
               />
@@ -229,7 +229,7 @@ function Faq() {
               )}
             >
               <div className="min-h-0">
-                <p className="px-4 pb-4 text-xs leading-relaxed text-obsidian-white/55">{item.a}</p>
+                <p className="px-4 pb-4 text-xs leading-relaxed text-obsidian-white/65">{item.a}</p>
               </div>
             </div>
           </div>
@@ -270,7 +270,7 @@ export default function Landing() {
               </h1>
             </Reveal>
             <Reveal delay={160}>
-              <p className="mt-5 max-w-xl text-sm leading-relaxed text-obsidian-white/60 sm:text-base">
+              <p className="mt-5 max-w-xl text-sm leading-relaxed text-obsidian-white/65 sm:text-base">
                 Deterministic signals, a pre-trade risk gate and an append-only journal — wrapped in a
                 live dashboard that tells you exactly what the engine is doing, including when it
                 refuses to trade.
@@ -294,7 +294,7 @@ export default function Landing() {
               </div>
             </Reveal>
             <Reveal delay={320}>
-              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-obsidian-white/45">
+              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-obsidian-white/65">
                 {['No ML inference', 'Spot testnet only', 'Commands need a bearer token'].map((item) => (
                   <span key={item} className="flex items-center gap-1.5">
                     <Check size={12} className="text-obsidian-cyan" /> {item}
@@ -319,7 +319,7 @@ export default function Landing() {
                     key={item.label}
                     className="rounded-md border border-obsidian-border/70 bg-obsidian-container/60 px-2 py-2"
                   >
-                    <div className="text-[9px] uppercase tracking-[0.14em] text-obsidian-white/35">
+                    <div className="text-[9px] uppercase tracking-[0.14em] text-obsidian-white/65">
                       {item.label}
                     </div>
                     <div className="mono mt-0.5 text-[11px] font-semibold text-obsidian-white/75">
@@ -351,7 +351,7 @@ export default function Landing() {
                   <feature.icon size={16} />
                 </div>
                 <h3 className="mt-3 text-sm font-bold">{feature.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-obsidian-white/55">{feature.body}</p>
+                <p className="mt-1.5 text-xs leading-relaxed text-obsidian-white/65">{feature.body}</p>
               </div>
             </Reveal>
           ))}
@@ -384,9 +384,9 @@ export default function Landing() {
                     </div>
                     <div className="pb-2">
                       <h3 className="flex items-center gap-2 text-sm font-bold">
-                        <step.icon size={14} className="text-obsidian-white/40" /> {step.title}
+                        <step.icon size={14} className="text-obsidian-white/65" /> {step.title}
                       </h3>
-                      <p className="mt-1 text-xs leading-relaxed text-obsidian-white/55">{step.body}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-obsidian-white/65">{step.body}</p>
                     </div>
                   </div>
                 </Reveal>
@@ -395,10 +395,10 @@ export default function Landing() {
           </div>
           <Reveal delay={120}>
             <CopyBlock />
-            <p className="mt-3 text-[11px] leading-relaxed text-obsidian-white/40">
-              The server detects <code className="text-obsidian-white/60">frontend/dist</code> and serves
+            <p className="mt-3 text-[11px] leading-relaxed text-obsidian-white/65">
+              The server detects <code className="text-obsidian-white/65">frontend/dist</code> and serves
               it with a history fallback, so deep links such as{' '}
-              <code className="text-obsidian-white/60">/settings</code> work in production.
+              <code className="text-obsidian-white/65">/settings</code> work in production.
             </p>
           </Reveal>
         </div>
@@ -425,7 +425,7 @@ export default function Landing() {
               <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
                 See the engine's real posture in one screen.
               </h2>
-              <p className="mx-auto mt-2 max-w-lg text-xs leading-relaxed text-obsidian-white/55">
+              <p className="mx-auto mt-2 max-w-lg text-xs leading-relaxed text-obsidian-white/65">
                 Positions, protective mode, stream health, risk limits and control actions — with honest
                 empty states when nothing is configured.
               </p>

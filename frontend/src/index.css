@@ -10,6 +10,10 @@
     --obsidian-container: 21 24 30;
     --obsidian-border: 38 43 54;
     --obsidian-white: 243 244 246;
+    /* Accents are tokens too: on paper the same hue must be dark enough to
+       stay legible as text, and every accent is used for text somewhere. */
+    --obsidian-copper: 245 158 11;
+    --obsidian-cyan: 6 182 212;
     color-scheme: dark;
   }
   html.light {
@@ -19,6 +23,8 @@
     --obsidian-container: 255 255 255;
     --obsidian-border: 203 213 225;
     --obsidian-white: 15 23 42;
+    --obsidian-copper: 146 64 14;
+    --obsidian-cyan: 21 94 117;
     color-scheme: light;
   }
   html {
@@ -161,6 +167,21 @@
 }
 .hide-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Semantic status text. Tailwind's red/emerald ramps are tuned for dark
+   backgrounds; on paper the same meaning needs a darker ink to stay legible. */
+.text-danger {
+  color: #f87171;
+}
+html.light .text-danger {
+  color: #b91c1c;
+}
+.text-positive {
+  color: #34d399;
+}
+html.light .text-positive {
+  color: #047857;
 }
 
 .header-pulse {

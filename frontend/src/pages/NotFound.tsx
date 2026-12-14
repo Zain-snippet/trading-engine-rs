@@ -11,13 +11,13 @@ export default function NotFound() {
       <div className="aurora pointer-events-none absolute inset-0 opacity-60" />
       <div className="surface-grid pointer-events-none absolute inset-0 opacity-40" />
       <div className="relative w-full max-w-lg text-center">
-        <div className="mono animate-pop-in text-[96px] font-bold leading-none tracking-tighter text-obsidian-white/10">
+        <div className="mono animate-pop-in text-[96px] font-bold leading-none tracking-tighter text-obsidian-white/65">
           404
         </div>
         <div className="bento-card -mt-6 p-6">
           <Compass size={24} className="mx-auto mb-2 text-obsidian-copper" />
           <h1 className="text-lg font-bold">This route is not in the snapshot</h1>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-obsidian-white/50">
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-obsidian-white/65">
             The page may have moved, or the link may be stale. Everything below is still reachable.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -33,7 +33,7 @@ export default function NotFound() {
               <Link
                 key={item.to}
                 to={item.to}
-                className="text-obsidian-white/45 transition-colors hover:text-obsidian-copper"
+                className="text-obsidian-white/65 transition-colors hover:text-obsidian-copper"
               >
                 {item.label}
               </Link>

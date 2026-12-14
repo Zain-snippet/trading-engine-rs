@@ -58,7 +58,7 @@ export default function About() {
         <h1 className="mt-2 max-w-3xl text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
           Built to be read, not just run.
         </h1>
-        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-obsidian-white/55">
+        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-obsidian-white/65">
           Most trading bots hide their decision path behind a model or an opaque framework. This one is a
           Rust workspace where the strategy, the risk gate and the persistence layer are ordinary,
           inspectable code — and the dashboard is designed to tell you when it cannot do something.
@@ -73,7 +73,7 @@ export default function About() {
                 <principle.icon size={16} />
               </div>
               <h2 className="mt-3 text-sm font-bold">{principle.title}</h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-obsidian-white/55">{principle.body}</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-obsidian-white/65">{principle.body}</p>
             </div>
           </Reveal>
         ))}
@@ -93,7 +93,7 @@ export default function About() {
               }`}
             >
               <code className="w-24 shrink-0 text-xs font-bold text-obsidian-cyan">{crate.name}</code>
-              <span className="text-[11px] leading-relaxed text-obsidian-white/55">{crate.body}</span>
+              <span className="text-[11px] leading-relaxed text-obsidian-white/65">{crate.body}</span>
             </div>
           ))}
         </div>
@@ -105,7 +105,7 @@ export default function About() {
             <div className="flex items-center gap-2 text-sm font-bold">
               <ShieldCheck size={15} className="text-obsidian-cyan" /> What it will not do
             </div>
-            <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-obsidian-white/50">
+            <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-obsidian-white/65">
               <li>· Fabricate an order acknowledgement when no engine is hosted.</li>
               <li>· Claim an OAuth provider works before credentials exist.</li>
               <li>· Show a Sharpe ratio it never computed.</li>
@@ -121,7 +121,7 @@ export default function About() {
                 (item) => (
                   <span
                     key={item}
-                    className="rounded border border-obsidian-border bg-obsidian-surface/60 px-2 py-0.5 font-mono text-[10px] text-obsidian-white/60"
+                    className="rounded border border-obsidian-border bg-obsidian-surface/60 px-2 py-0.5 font-mono text-[10px] text-obsidian-white/65"
                   >
                     {item}
                   </span>
@@ -136,7 +136,7 @@ export default function About() {
         <div className="mt-10 flex flex-wrap items-center gap-3 rounded-xl border border-obsidian-border bg-obsidian-container p-6">
           <div className="flex-1">
             <h2 className="text-sm font-bold">Read the code, then run the engine.</h2>
-            <p className="mt-1 text-[11px] text-obsidian-white/45">
+            <p className="mt-1 text-[11px] text-obsidian-white/65">
               The repository includes the tests that pin the API's honest failure modes.
             </p>
           </div>

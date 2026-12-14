@@ -172,7 +172,7 @@ export default function CommandPalette() {
         className="animate-pop-in relative w-full max-w-lg overflow-hidden rounded-xl border border-obsidian-border bg-obsidian-container shadow-lift"
       >
         <div className="flex items-center gap-2 border-b border-obsidian-border/70 px-3">
-          <Search size={14} className="shrink-0 text-obsidian-white/35" />
+          <Search size={14} className="shrink-0 text-obsidian-white/65" />
           <input
             ref={inputRef}
             value={query}
@@ -191,16 +191,16 @@ export default function CommandPalette() {
             }}
             placeholder="Jump to a page or run an action…"
             aria-label="Search commands"
-            className="h-11 w-full bg-transparent text-sm text-obsidian-white placeholder:text-obsidian-white/30 focus:outline-none"
+            className="h-11 w-full bg-transparent text-sm text-obsidian-white placeholder:text-obsidian-white/60 focus:outline-none"
           />
-          <kbd className="hidden shrink-0 rounded border border-obsidian-border px-1.5 py-0.5 text-[9px] font-bold text-obsidian-white/35 sm:block">
+          <kbd className="hidden shrink-0 rounded border border-obsidian-border px-1.5 py-0.5 text-[9px] font-bold text-obsidian-white/65 sm:block">
             esc
           </kbd>
         </div>
 
         <div className="max-h-[52vh] overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
-            <p className="px-3 py-6 text-center text-xs text-obsidian-white/40">
+            <p className="px-3 py-6 text-center text-xs text-obsidian-white/65">
               No command matches “{query}”.
             </p>
           ) : (
@@ -209,7 +209,7 @@ export default function CommandPalette() {
               return (
                 <div key={`${command.group}-${command.id}`}>
                   {showGroup && (
-                    <div className="px-2 pb-1 pt-2 text-[9px] font-bold uppercase tracking-[0.16em] text-obsidian-white/30">
+                    <div className="px-2 pb-1 pt-2 text-[9px] font-bold uppercase tracking-[0.16em] text-obsidian-white/65">
                       {command.group}
                     </div>
                   )}
@@ -228,12 +228,12 @@ export default function CommandPalette() {
                       size={14}
                       className={cn(
                         'shrink-0',
-                        index === active ? 'text-obsidian-copper' : 'text-obsidian-white/35',
+                        index === active ? 'text-obsidian-copper' : 'text-obsidian-white/65',
                       )}
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-semibold">{command.label}</span>
-                      <span className="block truncate text-[10px] text-obsidian-white/40">
+                      <span className="block truncate text-[10px] text-obsidian-white/65">
                         {command.hint}
                       </span>
                     </span>
@@ -247,7 +247,7 @@ export default function CommandPalette() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-obsidian-border/70 px-3 py-1.5 text-[9px] text-obsidian-white/30">
+        <div className="flex items-center justify-between border-t border-obsidian-border/70 px-3 py-1.5 text-[9px] text-obsidian-white/65">
           <span className="flex items-center gap-2">
             <span>↑↓ navigate</span>
             <span>↵ open</span>

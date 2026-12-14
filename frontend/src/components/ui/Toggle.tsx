@@ -24,7 +24,7 @@ export default function Toggle({
       <span className="min-w-0">
         <span className="block text-xs font-semibold text-obsidian-white/90">{label}</span>
         {description && (
-          <span className="mt-0.5 block text-[11px] leading-snug text-obsidian-white/45">
+          <span className="mt-0.5 block text-[11px] leading-snug text-obsidian-white/65">
             {description}
           </span>
         )}

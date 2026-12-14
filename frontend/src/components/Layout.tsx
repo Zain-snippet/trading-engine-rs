@@ -44,7 +44,7 @@ function protectiveBadge(mode: string) {
       return {
         label: 'Unattended · unsafe',
         full: 'Process-polled · unattended (unsafe)',
-        className: 'border-red-500/70 text-red-400',
+        className: 'border-red-500/70 text-danger',
         Icon: ShieldAlert,
         unsafe: true,
       };
@@ -60,7 +60,7 @@ function protectiveBadge(mode: string) {
       return {
         label: 'No open positions',
         full: 'No open positions',
-        className: 'border-obsidian-border text-obsidian-white/50',
+        className: 'border-obsidian-border text-obsidian-white/65',
         Icon: ShieldCheck,
         unsafe: false,
       };
@@ -68,7 +68,7 @@ function protectiveBadge(mode: string) {
       return {
         label: mode,
         full: `Protection: ${mode}`,
-        className: 'border-obsidian-border text-obsidian-white/50',
+        className: 'border-obsidian-border text-obsidian-white/65',
         Icon: ShieldAlert,
         unsafe: false,
       };
@@ -125,6 +125,7 @@ function AccountAvatar({
   }
   return (
     <span
+      aria-hidden="true"
       className="flex items-center justify-center rounded-full bg-obsidian-cyan/15 font-bold text-obsidian-cyan"
       style={{ width: size, height: size, fontSize: Math.max(9, size * 0.4) }}
     >
@@ -230,7 +231,7 @@ export default function AppLayout() {
       'group relative flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium transition-all duration-200',
       isActive
         ? 'bg-obsidian-copper/10 text-obsidian-white'
-        : 'text-obsidian-white/55 hover:bg-obsidian-border/40 hover:text-obsidian-white',
+        : 'text-obsidian-white/65 hover:bg-obsidian-border/40 hover:text-obsidian-white',
     );
 
   const navContent = (
@@ -247,7 +248,7 @@ export default function AppLayout() {
                   size={15}
                   className={cn(
                     'shrink-0 transition-colors',
-                    isActive ? 'text-obsidian-copper' : 'text-obsidian-white/40 group-hover:text-obsidian-white/70',
+                    isActive ? 'text-obsidian-copper' : 'text-obsidian-white/65 group-hover:text-obsidian-white/70',
                   )}
                 />
                 <span className="flex-1">{item.label}</span>
@@ -263,7 +264,7 @@ export default function AppLayout() {
             <>
               <Settings2
                 size={15}
-                className={isActive ? 'text-obsidian-copper' : 'text-obsidian-white/40'}
+                className={isActive ? 'text-obsidian-copper' : 'text-obsidian-white/65'}
               />
               <span className="flex-1">Settings</span>
             </>
@@ -273,7 +274,7 @@ export default function AppLayout() {
           <button
             type="button"
             onClick={() => void logout()}
-            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium text-obsidian-white/50 transition-colors hover:bg-red-500/10 hover:text-red-400"
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium text-obsidian-white/65 transition-colors hover:bg-red-500/10 hover:text-danger"
           >
             <LogOut size={15} /> Sign out
           </button>
@@ -281,7 +282,7 @@ export default function AppLayout() {
           <button
             type="button"
             onClick={() => navigate('/login')}
-            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium text-obsidian-white/50 transition-colors hover:bg-obsidian-border/40 hover:text-obsidian-white"
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium text-obsidian-white/65 transition-colors hover:bg-obsidian-border/40 hover:text-obsidian-white"
           >
             <LogIn size={15} /> Sign in
           </button>
@@ -290,7 +291,7 @@ export default function AppLayout() {
           <AccountAvatar picture={user?.picture} initials={initials} size={24} />
           <div className="min-w-0 leading-tight">
             <div className="truncate text-[11px] font-semibold text-obsidian-white/85">{displayName}</div>
-            <div className="truncate text-[9px] uppercase tracking-wider text-obsidian-white/35">
+            <div className="truncate text-[9px] uppercase tracking-wider text-obsidian-white/65">
               {providerLabel}
             </div>
           </div>
@@ -324,13 +325,13 @@ export default function AppLayout() {
             </button>
 
             <div className="flex min-w-0 items-center gap-1.5 text-[12px]">
-              <span className="hidden text-obsidian-white/35 sm:inline">app</span>
-              <ChevronRight size={12} className="hidden text-obsidian-white/20 sm:inline" />
+              <span className="hidden text-obsidian-white/65 sm:inline">app</span>
+              <ChevronRight size={12} className="hidden text-obsidian-white/65 sm:inline" />
               <span className="truncate font-semibold text-obsidian-white/85">
                 {current?.label ?? 'Dashboard'}
               </span>
               {current && (
-                <span className="hidden truncate text-obsidian-white/35 md:inline">
+                <span className="hidden truncate text-obsidian-white/65 md:inline">
                   · {current.description}
                 </span>
               )}
@@ -340,15 +341,17 @@ export default function AppLayout() {
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new Event('trading-engine:open-palette'))}
-                aria-label="Open command palette"
+                aria-label="Search commands (⌘K)"
                 title="Search commands (Ctrl/⌘ + K)"
-                className="flex h-8 items-center gap-1.5 rounded-md border border-obsidian-border px-2 text-obsidian-white/45 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
+                className="flex h-8 items-center gap-1.5 rounded-md border border-obsidian-border px-2 text-obsidian-white/65 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
               >
                 <Search size={13} />
-                <kbd className="hidden text-[9px] font-bold lg:inline">⌘K</kbd>
+                <kbd aria-hidden="true" className="hidden text-[9px] font-bold lg:inline">
+                  ⌘K
+                </kbd>
               </button>
               <span
-                className="hidden items-center gap-1.5 rounded-full border border-obsidian-border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/60 sm:flex"
+                className="hidden items-center gap-1.5 rounded-full border border-obsidian-border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/65 sm:flex"
                 title={`Snapshot stream: ${STREAM_LABEL[streamStatus]}${
                   updatedAt ? ` · updated ${new Date(updatedAt).toLocaleTimeString()}` : ''
                 }`}
@@ -357,7 +360,7 @@ export default function AppLayout() {
                 {STREAM_LABEL[streamStatus]}
               </span>
               <span
-                className="hidden items-center gap-1.5 rounded-full border border-obsidian-border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/60 md:flex"
+                className="hidden items-center gap-1.5 rounded-full border border-obsidian-border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/65 md:flex"
                 title="Engine lifecycle"
               >
                 <StatusDot tone={lifecycleTone} pulse={lifecycle === 'running'} />
@@ -373,7 +376,7 @@ export default function AppLayout() {
                 <protection.Icon size={11} />
                 {protection.label}
               </span>
-              <span className="hidden font-mono text-[10px] text-obsidian-white/40 xl:inline">
+              <span className="hidden font-mono text-[10px] text-obsidian-white/65 xl:inline">
                 up {uptimeLabel(snapshot?.server?.uptime_ms)}
               </span>
 
@@ -383,10 +386,10 @@ export default function AppLayout() {
                   onClick={() => setMenuOpen((value) => !value)}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
-                  aria-label="Account menu"
+                  aria-label={`${initials} ${displayName} — account menu`}
                   className="flex items-center gap-1.5 rounded-full border border-obsidian-border bg-obsidian-container py-0.5 pl-0.5 pr-2 transition-colors hover:border-obsidian-copper/60"
                 >
-                  <AccountAvatar picture={user?.picture} initials={initials} size={24} />
+                  <AccountAvatar picture={user?.picture} initials={initials} size={24} />{' '}
                   <span className="hidden max-w-[7rem] truncate text-[11px] font-semibold text-obsidian-white/80 sm:inline">
                     {displayName}
                   </span>
@@ -399,10 +402,10 @@ export default function AppLayout() {
                   >
                     <div className="border-b border-obsidian-border/70 px-3 py-2.5">
                       <p className="truncate text-xs font-semibold">{displayName}</p>
-                      <p className="truncate text-[10px] text-obsidian-white/45">
+                      <p className="truncate text-[10px] text-obsidian-white/65">
                         {user?.email ?? (user ? user.subject : 'local operator mode')}
                       </p>
-                      <p className="mt-1 text-[9px] uppercase tracking-wider text-obsidian-white/30">
+                      <p className="mt-1 text-[9px] uppercase tracking-wider text-obsidian-white/65">
                         {providerLabel}
                       </p>
                     </div>
@@ -427,7 +430,7 @@ export default function AppLayout() {
                         type="button"
                         role="menuitem"
                         onClick={() => void logout()}
-                        className="flex w-full items-center gap-2 border-t border-obsidian-border/70 px-3 py-2 text-left text-xs text-obsidian-white/60 hover:bg-red-500/10 hover:text-red-400"
+                        className="flex w-full items-center gap-2 border-t border-obsidian-border/70 px-3 py-2 text-left text-xs text-obsidian-white/65 hover:bg-red-500/10 hover:text-danger"
                       >
                         <LogOut size={13} /> Sign out
                       </button>
@@ -436,7 +439,7 @@ export default function AppLayout() {
                         type="button"
                         role="menuitem"
                         onClick={() => navigate('/login')}
-                        className="flex w-full items-center gap-2 border-t border-obsidian-border/70 px-3 py-2 text-left text-xs text-obsidian-white/60 hover:bg-obsidian-surface hover:text-obsidian-white"
+                        className="flex w-full items-center gap-2 border-t border-obsidian-border/70 px-3 py-2 text-left text-xs text-obsidian-white/65 hover:bg-obsidian-surface hover:text-obsidian-white"
                       >
                         <LogIn size={13} /> Sign in{authRequired ? '' : ' (optional)'}
                       </button>
@@ -448,7 +451,7 @@ export default function AppLayout() {
           </div>
 
           {protection.unsafe && (
-            <div className="border-t border-red-500/40 bg-red-500/10 text-[11px] text-red-300">
+            <div className="border-t border-red-500/40 bg-red-500/10 text-[11px] text-danger">
               <div className="flex items-center gap-2 px-3 py-1.5 sm:px-5">
                 <ShieldAlert size={13} className="shrink-0" />
                 <span className="min-w-0 truncate sm:whitespace-normal">
@@ -488,7 +491,7 @@ export default function AppLayout() {
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="Close navigation"
-                className="flex h-7 w-7 items-center justify-center rounded-md border border-obsidian-border text-obsidian-white/60"
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-obsidian-border text-obsidian-white/65"
               >
                 <X size={14} />
               </button>

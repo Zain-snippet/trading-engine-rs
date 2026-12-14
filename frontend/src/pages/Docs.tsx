@@ -54,7 +54,7 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
   return (
     <div className="group relative overflow-hidden rounded-md border border-obsidian-border bg-obsidian-surface">
       {label && (
-        <div className="border-b border-obsidian-border/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-obsidian-white/40">
+        <div className="border-b border-obsidian-border/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-obsidian-white/65">
           {label}
         </div>
       )}
@@ -73,7 +73,7 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
           }
         }}
         aria-label="Copy code"
-        className="absolute right-2 top-2 rounded border border-obsidian-border bg-obsidian-container/90 p-1 text-obsidian-white/50 opacity-0 transition-opacity hover:text-obsidian-copper group-hover:opacity-100"
+        className="absolute right-2 top-2 rounded border border-obsidian-border bg-obsidian-container/90 p-1 text-obsidian-white/65 opacity-0 transition-opacity hover:text-obsidian-copper group-hover:opacity-100"
       >
         {copied ? <Check size={12} /> : <Copy size={12} />}
       </button>
@@ -95,7 +95,7 @@ function Section({
   return (
     <section id={id} className="scroll-mt-24">
       <h2 className="text-lg font-bold tracking-tight">{title}</h2>
-      {lead && <p className="mt-1 text-xs leading-relaxed text-obsidian-white/50">{lead}</p>}
+      {lead && <p className="mt-1 text-xs leading-relaxed text-obsidian-white/65">{lead}</p>}
       <div className="mt-3 space-y-3 text-xs leading-relaxed text-obsidian-white/65">{children}</div>
     </section>
   );
@@ -110,7 +110,7 @@ function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
             {head.map((cell) => (
               <th
                 key={cell}
-                className="px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-obsidian-white/40"
+                className="px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-obsidian-white/65"
               >
                 {cell}
               </th>
@@ -143,7 +143,7 @@ export default function Docs() {
           Documentation
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight">Run, observe and deploy the engine</h1>
-        <p className="mt-2 max-w-2xl text-xs leading-relaxed text-obsidian-white/50">
+        <p className="mt-2 max-w-2xl text-xs leading-relaxed text-obsidian-white/65">
           Everything here describes the code in this repository — no aspirational features. If a
           capability needs configuration, it says so and the API answers honestly until it is set.
         </p>
@@ -156,7 +156,7 @@ export default function Docs() {
               <a
                 key={section.id}
                 href={`#${section.id}`}
-                className="block rounded px-2 py-1 text-[11px] text-obsidian-white/45 transition-colors hover:bg-obsidian-border/40 hover:text-obsidian-white"
+                className="block rounded px-2 py-1 text-[11px] text-obsidian-white/65 transition-colors hover:bg-obsidian-border/40 hover:text-obsidian-white"
               >
                 {section.label}
               </a>
@@ -208,11 +208,11 @@ cargo run --release -p trading-engine-cli -- serve config.toml --port 8080
               head={['Variable', 'Default', 'Purpose']}
               rows={ENV_VARS.map((row) => [
                 <code className="text-obsidian-white/80">{row.name}</code>,
-                <span className="font-mono text-[10px] text-obsidian-white/45">{row.default}</span>,
+                <span className="font-mono text-[10px] text-obsidian-white/65">{row.default}</span>,
                 row.notes,
               ])}
             />
-            <p className="rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2 text-[11px] text-obsidian-white/45">
+            <p className="rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2 text-[11px] text-obsidian-white/65">
               A generated <code>ENGINE_API_TOKEN</code> is written to{' '}
               <code>&lt;STATE_DIR&gt;/.engine-api-token</code> so the dev proxy can pick it up without
               copying secrets by hand.
@@ -227,14 +227,14 @@ cargo run --release -p trading-engine-cli -- serve config.toml --port 8080
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-md border border-obsidian-border bg-obsidian-surface/40 p-3">
                 <h3 className="text-xs font-bold text-obsidian-cyan">Dashboard session (OAuth2)</h3>
-                <p className="mt-1 text-[11px] text-obsidian-white/50">
+                <p className="mt-1 text-[11px] text-obsidian-white/65">
                   Google and Binance authorization-code flows issue an in-memory session token. It gates
                   the UI and authorizes settings, nothing else.
                 </p>
               </div>
               <div className="rounded-md border border-obsidian-border bg-obsidian-surface/40 p-3">
                 <h3 className="text-xs font-bold text-obsidian-copper">Command bearer token</h3>
-                <p className="mt-1 text-[11px] text-obsidian-white/50">
+                <p className="mt-1 text-[11px] text-obsidian-white/65">
                   Every order and control route requires{' '}
                   <code>Authorization: Bearer &lt;ENGINE_API_TOKEN&gt;</code>, even for a signed-in user.
                 </p>
@@ -270,7 +270,7 @@ $env:BINANCE_OAUTH_CLIENT_SECRET = "<client-secret>"
                   {row.method}
                 </span>,
                 <code className="text-obsidian-white/80">{row.path}</code>,
-                <span className="text-[10px] text-obsidian-white/45">{row.auth}</span>,
+                <span className="text-[10px] text-obsidian-white/65">{row.auth}</span>,
                 row.notes,
               ])}
             />

@@ -19,11 +19,11 @@ export default function SiteFooter({ variant = 'public' }: { variant?: 'public' 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <Brand compact />
-            <span className="text-[11px] text-obsidian-white/40">
+            <span className="text-[11px] text-obsidian-white/65">
               rule-based execution · spot testnet
             </span>
           </div>
-          <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-medium text-obsidian-white/50">
+          <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-medium text-obsidian-white/65">
             <Link to="/docs" className="transition-colors hover:text-obsidian-copper">
               Documentation
             </Link>
@@ -43,7 +43,7 @@ export default function SiteFooter({ variant = 'public' }: { variant?: 'public' 
             </a>
           </nav>
         </div>
-        <div className="flex flex-col gap-2 border-t border-obsidian-border/40 pt-3 text-[10px] text-obsidian-white/35 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 border-t border-obsidian-border/40 pt-3 text-[10px] text-obsidian-white/65 sm:flex-row sm:items-center sm:justify-between">
           <span>
             © {new Date().getFullYear()} TradingEngine · MIT licensed · not financial advice
           </span>
@@ -52,9 +52,9 @@ export default function SiteFooter({ variant = 'public' }: { variant?: 'public' 
           </span>
         </div>
         {variant === 'public' && (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-obsidian-white/25">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-obsidian-white/65">
             {APP_NAV.map((item) => (
-              <Link key={item.to} to={item.to} className="hover:text-obsidian-white/50">
+              <Link key={item.to} to={item.to} className="hover:text-obsidian-white/80">
                 {item.label}
               </Link>
             ))}

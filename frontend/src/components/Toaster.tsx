@@ -6,13 +6,13 @@ const TONE = {
   success: {
     Icon: CheckCircle2,
     ring: 'border-emerald-500/40',
-    icon: 'text-emerald-400',
+    icon: 'text-positive',
     bar: 'bg-emerald-400',
   },
   error: {
     Icon: XCircle,
     ring: 'border-red-500/40',
-    icon: 'text-red-400',
+    icon: 'text-danger',
     bar: 'bg-red-400',
   },
   warning: {
@@ -57,7 +57,7 @@ export default function Toaster() {
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-obsidian-white">{item.title}</p>
                 {item.description && (
-                  <p className="mt-0.5 break-words text-[11px] leading-snug text-obsidian-white/60">
+                  <p className="mt-0.5 break-words text-[11px] leading-snug text-obsidian-white/65">
                     {item.description}
                   </p>
                 )}
@@ -67,7 +67,7 @@ export default function Toaster() {
               type="button"
               onClick={() => dismiss(item.id)}
               aria-label="Dismiss notification"
-              className="absolute right-2 top-2 rounded p-0.5 text-obsidian-white/40 transition-colors hover:text-obsidian-white"
+              className="absolute right-2 top-2 rounded p-0.5 text-obsidian-white/65 transition-colors hover:text-obsidian-white"
             >
               <X size={13} />
             </button>

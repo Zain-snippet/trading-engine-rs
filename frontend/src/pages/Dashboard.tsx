@@ -38,8 +38,8 @@ const WORKING = ['prepared', 'submitting', 'unknown', 'new', 'partially_filled']
 function statusPill(status: string): string {
   if (status === 'filled') return 'border-obsidian-cyan/40 bg-obsidian-cyan/10 text-obsidian-cyan';
   if (WORKING.includes(status)) return 'border-obsidian-copper/40 bg-obsidian-copper/10 text-obsidian-copper';
-  if (status === 'rejected') return 'border-red-500/40 bg-red-500/10 text-red-400';
-  return 'border-obsidian-border bg-obsidian-surface/60 text-obsidian-white/60';
+  if (status === 'rejected') return 'border-red-500/40 bg-red-500/10 text-danger';
+  return 'border-obsidian-border bg-obsidian-surface/60 text-obsidian-white/65';
 }
 
 export default function Dashboard() {
@@ -118,13 +118,13 @@ export default function Dashboard() {
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
             {greeting()}, {displayName}
           </h1>
-          <p className="mt-0.5 text-xs text-obsidian-white/45">
+          <p className="mt-0.5 text-xs text-obsidian-white/65">
             {executionHosted
               ? 'A live engine is hosted by this server; order routes execute real testnet orders.'
               : 'Monitoring-only server: order routes answer 503 instead of fabricating fills.'}
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[10px] text-obsidian-white/40">
+        <div className="flex items-center gap-2 text-[10px] text-obsidian-white/65">
           <StatusDot tone={streamStatus === 'offline' ? 'danger' : 'ok'} pulse />
           <span>
             {streamStatus} · snapshot {timeAgo(updatedAt ? new Date(updatedAt).toISOString() : null)}
@@ -143,7 +143,7 @@ export default function Dashboard() {
               className={cn(
                 'flex items-start gap-2 rounded-md border px-3 py-2 text-[11px]',
                 alert.tone === 'danger'
-                  ? 'border-red-500/40 bg-red-500/10 text-red-300'
+                  ? 'border-red-500/40 bg-red-500/10 text-danger'
                   : 'border-obsidian-copper/40 bg-obsidian-copper/10 text-obsidian-copper',
               )}
               role="status"
@@ -199,23 +199,23 @@ export default function Dashboard() {
           <div className="bento-card h-full p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Win / loss distribution</h2>
-              <span className="pill border-obsidian-border text-obsidian-white/45">closed</span>
+              <span className="pill border-obsidian-border text-obsidian-white/65">closed</span>
             </div>
             <div className="mt-4 flex items-center gap-5">
               <Donut wins={closed.wins} losses={closed.losses} />
               <div className="space-y-2 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-obsidian-cyan" />
-                  <span className="text-obsidian-white/60">Wins</span>
+                  <span className="text-obsidian-white/65">Wins</span>
                   <span className="mono ml-auto font-semibold">{closed.wins}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-obsidian-copper" />
-                  <span className="text-obsidian-white/60">Losses</span>
+                  <span className="text-obsidian-white/65">Losses</span>
                   <span className="mono ml-auto font-semibold">{closed.losses}</span>
                 </div>
                 <div className="flex items-center gap-2 border-t border-obsidian-border/60 pt-2">
-                  <span className="text-obsidian-white/60">Realized</span>
+                  <span className="text-obsidian-white/65">Realized</span>
                   <span
                     className={cn(
                       'mono ml-auto font-semibold',
@@ -227,7 +227,7 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
-            <div className="mt-4 rounded-md border border-obsidian-border/60 bg-obsidian-surface/50 p-2.5 text-[10px] leading-relaxed text-obsidian-white/40">
+            <div className="mt-4 rounded-md border border-obsidian-border/60 bg-obsidian-surface/50 p-2.5 text-[10px] leading-relaxed text-obsidian-white/65">
               Statistics come from the persisted closed-trade journal. A Sharpe ratio is not shown
               because the engine does not compute one.
             </div>
@@ -252,7 +252,7 @@ export default function Dashboard() {
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[560px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                       <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                       <th className="pb-1.5 pr-3 text-right font-semibold">Qty</th>
                       <th className="pb-1.5 pr-3 text-right font-semibold">Entry</th>
@@ -272,7 +272,7 @@ export default function Dashboard() {
                         <td className="py-2 pr-3 text-right">{money(position.entry_price)}</td>
                         <td className="py-2 pr-3 text-right text-obsidian-cyan">{money(position.stop_price)}</td>
                         <td className="py-2 pr-3 text-right">{money(position.risk_quote)}</td>
-                        <td className="py-2 text-right text-obsidian-white/45">
+                        <td className="py-2 text-right text-obsidian-white/65">
                           {position.entry_time?.slice(11, 19) || '—'}
                         </td>
                       </tr>
@@ -304,7 +304,7 @@ export default function Dashboard() {
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[540px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                       <th className="pb-1.5 pr-3 font-semibold">Client id</th>
                       <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                       <th className="pb-1.5 pr-3 font-semibold">Side</th>
@@ -315,7 +315,7 @@ export default function Dashboard() {
                   <tbody className="font-mono">
                     {orders.slice(0, 8).map((order) => (
                       <tr key={order.client_order_id} className="border-b border-obsidian-border/20">
-                        <td className="py-2 pr-3 text-obsidian-white/60">{shortId(order.client_order_id)}</td>
+                        <td className="py-2 pr-3 text-obsidian-white/65">{shortId(order.client_order_id)}</td>
                         <td className="py-2 pr-3 font-sans">{order.symbol}</td>
                         <td className="py-2 pr-3">
                           <span className={order.side.toUpperCase() === 'BUY' ? 'text-obsidian-cyan' : 'text-obsidian-copper'}>
@@ -338,7 +338,7 @@ export default function Dashboard() {
         <div className="space-y-4 xl:col-span-4">
           <div className="bento-card p-4">
             <h2 className="text-sm font-bold">Operator controls</h2>
-            <p className="mt-0.5 text-[11px] text-obsidian-white/40">
+            <p className="mt-0.5 text-[11px] text-obsidian-white/65">
               These call the same marker primitives as the CLI and require the command bearer token.
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -373,30 +373,30 @@ export default function Dashboard() {
           <div className="bento-card p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Server</h2>
-              <span className="mono text-[10px] text-obsidian-white/35">v{health?.version ?? '—'}</span>
+              <span className="mono text-[10px] text-obsidian-white/65">v{health?.version ?? '—'}</span>
             </div>
             <dl className="mt-2.5 space-y-1.5 text-[11px]">
               <div className="flex justify-between gap-2">
-                <dt className="text-obsidian-white/40">Execution</dt>
-                <dd className={executionHosted ? 'text-obsidian-cyan' : 'text-obsidian-white/60'}>
+                <dt className="text-obsidian-white/65">Execution</dt>
+                <dd className={executionHosted ? 'text-obsidian-cyan' : 'text-obsidian-white/65'}>
                   {executionHosted ? 'hosted engine' : 'monitoring only'}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-obsidian-white/40">OAuth</dt>
-                <dd className="text-obsidian-white/60">
+                <dt className="text-obsidian-white/65">OAuth</dt>
+                <dd className="text-obsidian-white/65">
                   {health?.auth_required ? 'required' : 'not configured'}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-obsidian-white/40">Monitoring source</dt>
-                <dd className="text-obsidian-white/60">
+                <dt className="text-obsidian-white/65">Monitoring source</dt>
+                <dd className="text-obsidian-white/65">
                   {snapshot?.server?.monitoring_source ?? '—'}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-obsidian-white/40">Environment</dt>
-                <dd className="text-obsidian-white/60">{snapshot?.environment ?? '—'}</dd>
+                <dt className="text-obsidian-white/65">Environment</dt>
+                <dd className="text-obsidian-white/65">{snapshot?.environment ?? '—'}</dd>
               </div>
             </dl>
             {!executionHosted && (

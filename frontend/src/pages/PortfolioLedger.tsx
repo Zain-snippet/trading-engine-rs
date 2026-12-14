@@ -67,19 +67,19 @@ export default function PortfolioLedger() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Portfolio & ledger</h1>
-          <p className="mt-0.5 text-xs text-obsidian-white/45">
+          <p className="mt-0.5 text-xs text-obsidian-white/65">
             Persisted positions, executed quantity and the reconciliation state behind them.
           </p>
         </div>
         {halted && (
-          <span className="pill border-red-500/50 bg-red-500/10 text-red-400">
+          <span className="pill border-red-500/50 bg-red-500/10 text-danger">
             <ShieldAlert size={11} /> engine halted
           </span>
         )}
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-danger">
           Snapshot unavailable: {error}
         </div>
       )}
@@ -166,11 +166,11 @@ export default function PortfolioLedger() {
                   'relative px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider transition-colors',
                   tab === item.id
                     ? 'text-obsidian-copper'
-                    : 'text-obsidian-white/40 hover:text-obsidian-white/75',
+                    : 'text-obsidian-white/65 hover:text-obsidian-white/75',
                 )}
               >
                 {item.label}
-                <span className="ml-1.5 rounded-full border border-obsidian-border px-1.5 py-0.5 text-[9px] text-obsidian-white/40">
+                <span className="ml-1.5 rounded-full border border-obsidian-border px-1.5 py-0.5 text-[9px] text-obsidian-white/65">
                   {count}
                 </span>
                 {tab === item.id && (
@@ -179,7 +179,7 @@ export default function PortfolioLedger() {
               </button>
             );
           })}
-          <span className="ml-auto hidden items-center gap-1 pr-2 text-[10px] text-obsidian-white/30 sm:flex">
+          <span className="ml-auto hidden items-center gap-1 pr-2 text-[10px] text-obsidian-white/65 sm:flex">
             <CalendarClock size={11} /> updated{' '}
             {timeAgo(snapshot?.generated_at)}
           </span>
@@ -202,7 +202,7 @@ export default function PortfolioLedger() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                       <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                       <th className="pb-1.5 pr-3 text-right font-semibold">Quantity</th>
                       <th className="pb-1.5 pr-3 text-right font-semibold">Entry</th>
@@ -225,19 +225,19 @@ export default function PortfolioLedger() {
                         <td className="py-2 pr-3 text-right text-obsidian-cyan">
                           {money(position.stop_price)}
                         </td>
-                        <td className="py-2 pr-3 text-right text-obsidian-white/55">
+                        <td className="py-2 pr-3 text-right text-obsidian-white/65">
                           {position.atr.toFixed(4)}
                         </td>
                         <td className="py-2 pr-3 text-right text-obsidian-copper">
                           {money(position.risk_quote)}
                         </td>
                         <td
-                          className="py-2 pr-3 text-obsidian-white/45"
+                          className="py-2 pr-3 text-obsidian-white/65"
                           title={position.client_order_id}
                         >
                           {shortId(position.client_order_id, 12)}
                         </td>
-                        <td className="py-2 text-right text-obsidian-white/45">
+                        <td className="py-2 text-right text-obsidian-white/65">
                           {timeAgo(position.entry_time)}
                         </td>
                       </tr>
@@ -258,7 +258,7 @@ export default function PortfolioLedger() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                       <th className="pb-1.5 pr-3 font-semibold">Client id</th>
                       <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                       <th className="pb-1.5 pr-3 font-semibold">Side</th>
@@ -274,7 +274,7 @@ export default function PortfolioLedger() {
                         key={order.client_order_id}
                         className="border-b border-obsidian-border/20 transition-colors hover:bg-obsidian-border/20"
                       >
-                        <td className="py-2 pr-3 text-obsidian-white/55">
+                        <td className="py-2 pr-3 text-obsidian-white/65">
                           {shortId(order.client_order_id, 14)}
                         </td>
                         <td className="py-2 pr-3 font-sans font-semibold">{order.symbol}</td>
@@ -292,10 +292,10 @@ export default function PortfolioLedger() {
                         <td className="py-2 pr-3 text-right">
                           {money(Number(order.cumulative_quote_quantity) || 0)}
                         </td>
-                        <td className="py-2 pr-3 font-sans text-obsidian-white/55">
+                        <td className="py-2 pr-3 font-sans text-obsidian-white/65">
                           {order.status.replace(/_/g, ' ')}
                         </td>
-                        <td className="py-2 text-right text-obsidian-white/40">
+                        <td className="py-2 text-right text-obsidian-white/65">
                           {order.signal_candle ?? '—'}
                         </td>
                       </tr>
@@ -316,7 +316,7 @@ export default function PortfolioLedger() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                    <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                       <th className="pb-1.5 pr-3 font-semibold">Client id</th>
                       <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                       <th className="pb-1.5 pr-3 font-semibold">Side</th>
@@ -332,7 +332,7 @@ export default function PortfolioLedger() {
                         key={order.client_order_id}
                         className="border-b border-obsidian-border/20 transition-colors hover:bg-obsidian-border/20"
                       >
-                        <td className="py-2 pr-3 text-obsidian-white/55">
+                        <td className="py-2 pr-3 text-obsidian-white/65">
                           {shortId(order.client_order_id, 14)}
                         </td>
                         <td className="py-2 pr-3 font-sans font-semibold">{order.symbol}</td>
@@ -340,7 +340,7 @@ export default function PortfolioLedger() {
                         <td className="py-2 pr-3 font-sans">{order.status.replace(/_/g, ' ')}</td>
                         <td className="py-2 pr-3 text-right">{order.requested_quantity}</td>
                         <td className="py-2 pr-3 text-right">{order.executed_quantity}</td>
-                        <td className="py-2 font-sans text-obsidian-white/45">
+                        <td className="py-2 font-sans text-obsidian-white/65">
                           {order.discrepancy ?? order.reason ?? '—'}
                         </td>
                       </tr>
@@ -366,11 +366,11 @@ export default function PortfolioLedger() {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold">{item.symbol}</span>
-                      <span className="mono text-[10px] text-obsidian-white/40">
+                      <span className="mono text-[10px] text-obsidian-white/65">
                         observed {timeAgo(new Date(item.observed_at_ms).toISOString())}
                       </span>
                     </div>
-                    <div className="mono mt-1 grid grid-cols-2 gap-2 text-[11px] text-obsidian-white/60">
+                    <div className="mono mt-1 grid grid-cols-2 gap-2 text-[11px] text-obsidian-white/65">
                       <span>local {item.local_quantity}</span>
                       <span>exchange {item.exchange_quantity}</span>
                     </div>
@@ -380,14 +380,14 @@ export default function PortfolioLedger() {
                 {untracked.length > 0 && (
                   <div className="rounded-md border border-obsidian-border/60 p-3">
                     <div className="text-xs font-bold">Untracked open orders</div>
-                    <ul className="mono mt-1 space-y-0.5 text-[11px] text-obsidian-white/55">
+                    <ul className="mono mt-1 space-y-0.5 text-[11px] text-obsidian-white/65">
                       {untracked.map((id) => (
                         <li key={id} className="truncate">
                           {id}
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-1 text-[10px] text-obsidian-white/35">
+                    <p className="mt-1 text-[10px] text-obsidian-white/65">
                       These exist on the exchange but not in local state. Cancel or adopt them before
                       resuming.
                     </p>
@@ -401,7 +401,7 @@ export default function PortfolioLedger() {
       <div className="bento-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold">Closed trades</h2>
-          <span className="text-[10px] text-obsidian-white/35">
+          <span className="text-[10px] text-obsidian-white/65">
             {closed.count} total · realized {signedMoney(closed.realized_pnl)}
           </span>
         </div>
@@ -415,7 +415,7 @@ export default function PortfolioLedger() {
           <div className="mt-2 overflow-x-auto">
             <table className="w-full min-w-[680px] text-left text-xs">
               <thead>
-                <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/35">
+                <tr className="border-b border-obsidian-border/60 text-[10px] uppercase tracking-wider text-obsidian-white/65">
                   <th className="pb-1.5 pr-3 font-semibold">Symbol</th>
                   <th className="pb-1.5 pr-3 text-right font-semibold">Entry</th>
                   <th className="pb-1.5 pr-3 text-right font-semibold">Exit</th>
@@ -435,7 +435,7 @@ export default function PortfolioLedger() {
                     <td className="py-2 pr-3 text-right">{money(trade.entry)}</td>
                     <td className="py-2 pr-3 text-right">{money(trade.exit)}</td>
                     <td className="py-2 pr-3 text-right">{trade.qty.toFixed(4)}</td>
-                    <td className="py-2 pr-3 font-sans text-obsidian-white/55">{trade.reason}</td>
+                    <td className="py-2 pr-3 font-sans text-obsidian-white/65">{trade.reason}</td>
                     <td
                       className={cn(
                         'py-2 pr-3 text-right font-bold',
@@ -444,7 +444,7 @@ export default function PortfolioLedger() {
                     >
                       {signedMoney(trade.pnl)}
                     </td>
-                    <td className="py-2 text-right text-obsidian-white/40">
+                    <td className="py-2 text-right text-obsidian-white/65">
                       {timeAgo(trade.exit_time)}
                     </td>
                   </tr>
@@ -453,7 +453,7 @@ export default function PortfolioLedger() {
             </table>
           </div>
         )}
-        <p className="mt-2 text-[10px] leading-relaxed text-obsidian-white/30">
+        <p className="mt-2 text-[10px] leading-relaxed text-obsidian-white/65">
           There is no available-margin figure because this engine does not track a margin account: it
           trades spot with a fixed day-start equity and a per-trade risk budget.
         </p>

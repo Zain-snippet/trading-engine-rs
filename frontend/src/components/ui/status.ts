@@ -3,13 +3,13 @@
 export type Tone = 'ok' | 'warn' | 'danger' | 'idle';
 
 export const TONES: Record<Tone, { dot: string; ring: string; label: string }> = {
-  ok: { dot: 'bg-emerald-400', ring: 'bg-emerald-400/50', label: 'text-emerald-400' },
+  ok: { dot: 'bg-emerald-400', ring: 'bg-emerald-400/50', label: 'text-positive' },
   warn: { dot: 'bg-obsidian-copper', ring: 'bg-obsidian-copper/50', label: 'text-obsidian-copper' },
-  danger: { dot: 'bg-red-500', ring: 'bg-red-500/50', label: 'text-red-400' },
+  danger: { dot: 'bg-red-500', ring: 'bg-red-500/50', label: 'text-danger' },
   idle: {
     dot: 'bg-obsidian-white/30',
     ring: 'bg-obsidian-white/20',
-    label: 'text-obsidian-white/50',
+    label: 'text-obsidian-white/65',
   },
 };
 

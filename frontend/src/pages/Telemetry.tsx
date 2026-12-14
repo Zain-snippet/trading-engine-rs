@@ -101,9 +101,9 @@ function Fact({
 }) {
   return (
     <div className="flex items-start gap-2 rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-2.5 py-2">
-      <Icon size={13} className="mt-0.5 shrink-0 text-obsidian-white/35" />
+      <Icon size={13} className="mt-0.5 shrink-0 text-obsidian-white/65" />
       <div className="min-w-0">
-        <div className="text-[9px] uppercase tracking-[0.14em] text-obsidian-white/35">{label}</div>
+        <div className="text-[9px] uppercase tracking-[0.14em] text-obsidian-white/65">{label}</div>
         <div className={cn('mt-0.5 break-all text-[11px] text-obsidian-white/75', mono && 'mono')}>
           {value}
         </div>
@@ -161,11 +161,11 @@ export default function Telemetry() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Telemetry</h1>
-          <p className="mt-0.5 text-xs text-obsidian-white/45">
+          <p className="mt-0.5 text-xs text-obsidian-white/65">
             Server facts, transport health and the control markers the engine reads.
           </p>
         </div>
-        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/45">
+        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/65">
           <StatusDot
             tone={streamStatus === 'offline' ? 'danger' : streamStatus === 'live' ? 'ok' : 'warn'}
             pulse={streamStatus !== 'offline'}
@@ -175,7 +175,7 @@ export default function Telemetry() {
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-danger">
           Snapshot unavailable: {error}
         </div>
       )}
@@ -224,7 +224,7 @@ export default function Telemetry() {
           <div className="bento-card p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Engine facts</h2>
-              <span className="pill border-obsidian-border text-obsidian-white/40">
+              <span className="pill border-obsidian-border text-obsidian-white/65">
                 read from snapshot
               </span>
             </div>
@@ -233,7 +233,7 @@ export default function Telemetry() {
                 <Fact key={fact.label} icon={fact.icon} label={fact.label} value={fact.value} />
               ))}
             </div>
-            <p className="mt-3 text-[10px] leading-relaxed text-obsidian-white/30">
+            <p className="mt-3 text-[10px] leading-relaxed text-obsidian-white/65">
               These paths prove where the server is reading state from. A monitoring-only server
               reports the files a hosted engine would write; it does not invent them.
             </p>
@@ -242,7 +242,7 @@ export default function Telemetry() {
           <div className="bento-card p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Control markers</h2>
-              <span className="mono text-[10px] text-obsidian-white/35">
+              <span className="mono text-[10px] text-obsidian-white/65">
                 updated {snapshot?.generated_at?.slice(11, 19) ?? '—'} UTC
               </span>
             </div>
@@ -265,14 +265,14 @@ export default function Telemetry() {
                     <div className="mono text-[11px] font-semibold text-obsidian-white/80">
                       {item.key}
                     </div>
-                    <div className="text-[10px] text-obsidian-white/40">{item.note}</div>
+                    <div className="text-[10px] text-obsidian-white/65">{item.note}</div>
                   </div>
                   <span
                     className={cn(
                       'pill',
                       item.active
                         ? 'border-obsidian-copper/60 text-obsidian-copper'
-                        : 'border-obsidian-border text-obsidian-white/35',
+                        : 'border-obsidian-border text-obsidian-white/65',
                     )}
                   >
                     {item.active ? 'active' : 'clear'}
@@ -282,7 +282,7 @@ export default function Telemetry() {
               <div className="flex items-center justify-between rounded-md border border-obsidian-border/60 bg-obsidian-surface/40 px-3 py-2">
                 <div>
                   <div className="mono text-[11px] font-semibold text-obsidian-white/80">halted</div>
-                  <div className="text-[10px] text-obsidian-white/40">
+                  <div className="text-[10px] text-obsidian-white/65">
                     Set by the engine when reconciliation cannot be trusted.
                   </div>
                 </div>
@@ -290,8 +290,8 @@ export default function Telemetry() {
                   className={cn(
                     'pill',
                     snapshot?.halted
-                      ? 'border-red-500/60 text-red-400'
-                      : 'border-obsidian-border text-obsidian-white/35',
+                      ? 'border-red-500/60 text-danger'
+                      : 'border-obsidian-border text-obsidian-white/65',
                   )}
                 >
                   {snapshot?.halted ? 'active' : 'clear'}
@@ -305,7 +305,7 @@ export default function Telemetry() {
           <div className="bento-card flex h-[26rem] flex-col p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Observed stream events</h2>
-              <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-obsidian-white/30">
+              <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-obsidian-white/65">
                 <Radio size={10} /> this browser
               </span>
             </div>
@@ -322,13 +322,13 @@ export default function Telemetry() {
                     key={event.id}
                     className="flex items-center gap-2 rounded border border-obsidian-border/40 px-2 py-1.5 text-[10px] animate-fade-in"
                   >
-                    <span className="mono text-obsidian-white/35">
+                    <span className="mono text-obsidian-white/65">
                       {new Date(event.at).toLocaleTimeString()}
                     </span>
                     <span className={cn('mono font-bold', labelColor(toneForLifecycle(event.lifecycle)))}>
                       {event.lifecycle}
                     </span>
-                    <span className="mono ml-auto text-obsidian-white/45">
+                    <span className="mono ml-auto text-obsidian-white/65">
                       {event.positions}p · {event.orders}o
                     </span>
                     <span
@@ -337,8 +337,8 @@ export default function Telemetry() {
                         event.status === 'live'
                           ? 'text-obsidian-cyan'
                           : event.status === 'offline'
-                            ? 'text-red-400'
-                            : 'text-obsidian-white/40',
+                            ? 'text-danger'
+                            : 'text-obsidian-white/65',
                       )}
                     >
                       {event.status}
@@ -347,7 +347,7 @@ export default function Telemetry() {
                 ))}
               </div>
             )}
-            <p className="mt-2 border-t border-obsidian-border/50 pt-2 text-[10px] leading-relaxed text-obsidian-white/30">
+            <p className="mt-2 border-t border-obsidian-border/50 pt-2 text-[10px] leading-relaxed text-obsidian-white/65">
               The server keeps its own structured log on disk. This panel only lists frames that
               actually reached this tab, which makes a stalled stream obvious.
             </p>
@@ -355,7 +355,7 @@ export default function Telemetry() {
 
           <div className="bento-card p-4">
             <h2 className="text-sm font-bold">What is not shown</h2>
-            <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-obsidian-white/40">
+            <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-obsidian-white/65">
               <li>· No internal latency histogram — the engine does not expose one.</li>
               <li>· No CPU or memory graph — read the process with your own tooling.</li>
               <li>· No synthetic log lines; fabricated telemetry would defeat the point.</li>

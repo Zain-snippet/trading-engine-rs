@@ -65,7 +65,7 @@ export default function Donut({
         <span className="mono text-2xl font-semibold">
           {rate === null ? '—' : `${rate}%`}
         </span>
-        <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-obsidian-white/40">
+        <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-obsidian-white/65">
           {total === 0 ? 'no trades' : 'win rate'}
         </span>
       </div>

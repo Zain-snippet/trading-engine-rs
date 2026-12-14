@@ -19,7 +19,7 @@ export default function ThemeToggle() {
       aria-pressed={isDark}
       className="relative inline-flex h-7 w-14 shrink-0 items-center rounded-full border border-obsidian-border bg-obsidian-container transition-colors duration-300 hover:border-obsidian-copper/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-obsidian-copper/60"
     >
-      <span className="pointer-events-none flex w-full items-center justify-between px-2 text-obsidian-white/50">
+      <span className="pointer-events-none flex w-full items-center justify-between px-2 text-obsidian-white/65">
         <Sun size={12} />
         <Moon size={12} />
       </span>

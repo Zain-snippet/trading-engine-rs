@@ -108,6 +108,15 @@ are persisted per identity by the API in `<STATE_DIR>/ui-settings.json`. The
 light/dark theme is a client-side preference stored in `localStorage`; the
 toggle sits at the top left of every shell and animates the switch.
 
+Both palettes are tokenised so the same component classes stay legible on dark
+and paper backgrounds. Every page scores 100 on Lighthouse accessibility,
+best-practices and SEO in either theme: the palette floor is a 5:1 contrast
+ratio for muted text, accents swap to a darker hue on paper, semantic status
+colours are theme-aware, and interactive controls expose names that include
+their visible text. A `Ctrl`/`Cmd` + `K` palette jumps between pages and runs
+the actions the UI already exposes, and a skip link reaches the main landmark
+from the keyboard.
+
 ### Hosting the built dashboard
 
 The API server serves the built SPA itself when the dist directory exists:

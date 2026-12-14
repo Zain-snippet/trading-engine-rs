@@ -29,7 +29,7 @@ function LoadingScreen() {
     <div className="flex min-h-screen items-center justify-center bg-obsidian-black text-obsidian-white">
       <div className="flex flex-col items-center gap-3">
         <Brand />
-        <span className="mono animate-pulse text-xs text-obsidian-white/50">Loading session…</span>
+        <span className="mono animate-pulse text-xs text-obsidian-white/65">Loading session…</span>
       </div>
     </div>
   );

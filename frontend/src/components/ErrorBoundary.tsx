@@ -35,10 +35,10 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="bento-card max-w-md p-6 text-center">
             <AlertCircle size={32} className="mx-auto mb-3 text-obsidian-copper" />
             <h2 className="mb-2 text-lg font-bold">Something went wrong</h2>
-            <p className="mb-1 text-xs leading-relaxed text-obsidian-white/55">
+            <p className="mb-1 text-xs leading-relaxed text-obsidian-white/65">
               The dashboard hit a rendering error. The engine keeps running — this is a UI fault only.
             </p>
-            <p className="mono mb-4 break-all rounded border border-obsidian-border/60 bg-obsidian-surface/60 p-2 text-[10px] text-obsidian-white/50">
+            <p className="mono mb-4 break-all rounded border border-obsidian-border/60 bg-obsidian-surface/60 p-2 text-[10px] text-obsidian-white/65">
               {this.state.error?.message ?? 'unknown error'}
             </p>
             <div className="flex flex-wrap justify-center gap-2">

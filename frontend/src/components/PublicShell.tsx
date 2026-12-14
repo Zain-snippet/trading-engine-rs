@@ -35,7 +35,7 @@ export default function PublicShell() {
                 className={({ isActive }) =>
                   cn(
                     'rounded px-3 py-2 transition-colors hover:bg-obsidian-border/40 hover:text-obsidian-white',
-                    isActive ? 'text-obsidian-copper' : 'text-obsidian-white/60',
+                    isActive ? 'text-obsidian-copper' : 'text-obsidian-white/65',
                   )
                 }
               >
@@ -48,12 +48,14 @@ export default function PublicShell() {
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event('trading-engine:open-palette'))}
-              aria-label="Open command palette"
+              aria-label="Search commands (⌘K)"
               title="Search commands (Ctrl/⌘ + K)"
-              className="flex h-8 items-center gap-1.5 rounded-md border border-obsidian-border px-2 text-obsidian-white/45 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
+              className="flex h-8 items-center gap-1.5 rounded-md border border-obsidian-border px-2 text-obsidian-white/65 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
             >
               <Search size={13} />
-              <kbd className="text-[9px] font-bold">⌘K</kbd>
+              <kbd aria-hidden="true" className="text-[9px] font-bold">
+                ⌘K
+              </kbd>
             </button>
             <Link
               to={primaryTo}
