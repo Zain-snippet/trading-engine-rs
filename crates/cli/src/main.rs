@@ -16,8 +16,7 @@ use trading_engine_config::{BotConfig, SymbolConfig};
 use trading_engine_control::ControlCommand;
 use trading_engine_core::{now_millis, utc_today, SymbolId, Timestamp};
 use trading_engine_live::{
-    LiveStepResult, ManualExecution, ManualOrderError, ManualOrderReport, ManualOrderRequest,
-    RiskContext, RuntimeEnvironment, TestnetEngine,
+    LiveStepResult, RiskContext, RuntimeEnvironment, TestnetEngine,
 };
 use trading_engine_persistence::{
     account_lock_directory, redact_secrets, AccountLock, BotState, Journal, PersistedExchangeOrder,

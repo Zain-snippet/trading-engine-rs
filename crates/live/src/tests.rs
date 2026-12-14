@@ -1190,7 +1190,10 @@ fn manual_market_order_without_balance_is_a_local_validation_error() {
             client_order_id: None,
         })
         .unwrap_err();
-    assert!(matches!(error, ManualOrderError::Validation(_)), "{error:?}");
+    assert!(
+        matches!(error, ManualOrderError::Validation(_)),
+        "{error:?}"
+    );
     assert!(engine.broker.submissions.is_empty());
 }
 
@@ -1241,13 +1244,12 @@ fn manual_cancel_targets_a_tracked_open_order_through_the_broker() {
         },
     );
     engine.store.state.exchange = Some(exchange);
-    let canceled: trading_engine_binance::OrderResponse = serde_json::from_value(
-        serde_json::json!({
+    let canceled: trading_engine_binance::OrderResponse =
+        serde_json::from_value(serde_json::json!({
             "symbol":"ETHUSDT", "orderId":42, "clientOrderId":"manual-open-1",
             "status":"CANCELED", "executedQty":"0", "cummulativeQuoteQty":"0", "fills":[]
-        }),
-    )
-    .unwrap();
+        }))
+        .unwrap();
     engine
         .broker
         .responses
@@ -1256,13 +1258,7 @@ fn manual_cancel_targets_a_tracked_open_order_through_the_broker() {
     let report = engine.cancel("manual-open-1").unwrap();
     assert_eq!(report.status, "canceled");
     assert_eq!(
-        engine
-            .state()
-            .exchange
-            .as_ref()
-            .unwrap()
-            .orders["manual-open-1"]
-            .status,
+        engine.state().exchange.as_ref().unwrap().orders["manual-open-1"].status,
         PersistedOrderStatus::Canceled
     );
 }

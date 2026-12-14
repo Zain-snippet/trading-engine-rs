@@ -124,18 +124,22 @@ impl std::fmt::Display for LiveError {
             Self::OrderNotCancelable(id) => {
                 write!(f, "order {id} is already in a terminal state")
             }
-            Self::UnvaluedThirdAssetFee { symbol, commission_asset } => {
+            Self::UnvaluedThirdAssetFee {
+                symbol,
+                commission_asset,
+            } => {
                 write!(
                     f,
                     "unvalued third-asset fee for {commission_asset} in {symbol}; \
                      no ticker rate available"
                 )
             }
-            Self::DustBlocked { symbol, residue, reason } => {
-                write!(
-                    f,
-                    "dust blocked for {symbol}: residue {residue} ({reason})"
-                )
+            Self::DustBlocked {
+                symbol,
+                residue,
+                reason,
+            } => {
+                write!(f, "dust blocked for {symbol}: residue {residue} ({reason})")
             }
         }
     }
@@ -1131,8 +1135,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         let dust = if let Some(position) = self.store.state.positions.get(&symbol.to_string()) {
             let qty = position.qty;
             let minimal_threshold = 1e-4f64;
-            let dust_threshold = qty > 0.0 && qty < minimal_threshold;
-            dust_threshold
+            qty > 0.0 && qty < minimal_threshold
         } else {
             false
         };
@@ -1345,10 +1348,7 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
         Ok(journal)
     }
 
-    fn strategy_for(
-        &self,
-        symbol: &SymbolId,
-    ) -> Result<&(dyn Strategy + Send), LiveError> {
+    fn strategy_for(&self, symbol: &SymbolId) -> Result<&(dyn Strategy + Send), LiveError> {
         self.strategies
             .get(symbol)
             .map(Box::as_ref)
@@ -1434,13 +1434,14 @@ impl<B: SpotTestnetExecution> TestnetEngine<B> {
             .broker
             .cancel_order(&symbol, client_order_id)
             .map_err(|error| LiveError::Config(format!("cancel request failed: {error}")))?;
-        self.store.update_exchange_order(client_order_id, |record| {
-            record.status = persist_status(response.status);
-            record.exchange_order_id = Some(response.order_id.to_string());
-            record.executed_qty = response.executed_qty.clone();
-            record.cumulative_quote_qty = response.cumulative_quote_qty.clone();
-            record.last_reconciled_at_ms = Some(trading_engine_core::now_millis());
-        })?;
+        self.store
+            .update_exchange_order(client_order_id, |record| {
+                record.status = persist_status(response.status);
+                record.exchange_order_id = Some(response.order_id.to_string());
+                record.executed_qty = response.executed_qty.clone();
+                record.cumulative_quote_qty = response.cumulative_quote_qty.clone();
+                record.last_reconciled_at_ms = Some(trading_engine_core::now_millis());
+            })?;
         self.store.save()?;
         Ok(response)
     }
@@ -1601,9 +1602,9 @@ impl<B: SpotTestnetExecution> ManualExecution for TestnetEngine<B> {
                 Err(ManualOrderError::Validation(error.to_string()))
             }
             Err(LiveError::OrderNotFound(id)) => Err(ManualOrderError::NotFound(id)),
-            Err(LiveError::OrderNotCancelable(id)) => {
-                Err(ManualOrderError::Rejected(format!("order {id} is not cancelable")))
-            }
+            Err(LiveError::OrderNotCancelable(id)) => Err(ManualOrderError::Rejected(format!(
+                "order {id} is not cancelable"
+            ))),
             Err(error) => Err(ManualOrderError::Internal(error.to_string())),
         }
     }
@@ -1618,18 +1619,16 @@ impl<B: SpotTestnetExecution> ManualExecution for TestnetEngine<B> {
                 reason: Some("cancel".to_owned()),
             }),
             Err(LiveError::OrderNotFound(id)) => Err(ManualOrderError::NotFound(id)),
-            Err(LiveError::OrderNotCancelable(id)) => {
-                Err(ManualOrderError::Rejected(format!("order {id} is not cancelable")))
-            }
+            Err(LiveError::OrderNotCancelable(id)) => Err(ManualOrderError::Rejected(format!(
+                "order {id} is not cancelable"
+            ))),
             Err(error) => Err(ManualOrderError::Internal(error.to_string())),
         }
     }
 }
 
 /// Maps the free amounts reported by the exchange into validator balances.
-fn free_balance_map(
-    balances: &[trading_engine_binance::AssetBalance],
-) -> HashMap<String, Decimal> {
+fn free_balance_map(balances: &[trading_engine_binance::AssetBalance]) -> HashMap<String, Decimal> {
     balances
         .iter()
         .filter_map(|balance| {

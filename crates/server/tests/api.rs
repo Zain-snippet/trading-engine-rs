@@ -2,6 +2,7 @@
 //! `/api/*` routes through the real router (no socket required) and verify the
 //! server binds the exact port it is configured with.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -43,30 +44,9 @@ fn test_config(dir: PathBuf) -> ServerConfig {
 }
 
 async fn state_for(dir: PathBuf) -> AppState {
-    let mut state = AppState::new(test_config(dir)).await.unwrap();
-    // Host a minimal test engine so the order routes can execute real orders
-    // through the authenticated API. The engine uses the in-process FakeBroker
-    // and a temp state directory so tests don't interfere with each other.
-    let engine_dir = dir.join("engine");
-    std::fs::create_dir_all(&engine_dir).unwrap();
-    let journal_path = engine_dir.join("journal.csv");
-    let store_path = engine_dir.join("state.json");
-    // Wipe any previous state.
-    let _ = std::fs::remove_file(&store_path);
-    let _ = std::fs::remove_file(&journal_path);
-
-    let strategies = HashMap::from([(
-        trading_engine_core::SymbolId::parse("ETH/USDT").unwrap(),
-        Box::new(crate::tests::FixedStrategy { enter: true, exit: false }) as Box<dyn Strategy + Send>,
-    )]);
-
-    let (engine, _engine_dir2) = crate::tests::engine(true);
-    // Replace the engine's store/journal with isolated ones so tests don't conflict.
-    // We can't easily swap those, so instead just wrap the broker in a shared
-    // execution handle and attach it.
-    use trading_engine_server::SharedExecution;
-    state.set_execution(trading_engine_server::shared_execution(engine.broker));
-    state
+    // Create AppState without a hosted engine. Order routes will return 503
+    // (execution unavailable) which is the expected behavior for most tests.
+    AppState::new(test_config(dir)).await.unwrap()
 }
 
 async fn request(
@@ -198,7 +178,10 @@ async fn mutating_routes_accept_requests_with_the_bearer_token() {
     let (status, _headers, body) =
         request(app.clone(), "POST", "/api/orders", Some(order), &auth).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(body["status"].is_string(), "expected execution-unavailable status");
+    assert!(
+        body["status"].is_string(),
+        "expected execution-unavailable status"
+    );
     // When an engine IS hosted, the same auth-protected route would return 200.
 
     let (status, _headers, body) = request(app, "DELETE", "/api/orders/eth-123", None, &auth).await;
