@@ -6,6 +6,7 @@ import {
   LogOut,
   Menu,
   RefreshCw,
+  Search,
   Settings2,
   ShieldAlert,
   ShieldCheck,
@@ -14,6 +15,7 @@ import {
 import ThemeToggle from '@/components/ThemeToggle';
 import Brand from '@/components/Brand';
 import SiteFooter from '@/components/SiteFooter';
+import SkipLink from '@/components/SkipLink';
 import StatusDot from '@/components/ui/StatusDot';
 import { toneForLifecycle } from '@/components/ui/status';
 import PageTransition from '@/components/ui/PageTransition';
@@ -167,6 +169,25 @@ export default function AppLayout() {
     setMenuOpen(false);
   }, [location.pathname]);
 
+  // Escape closes the mobile drawer, and the body stops scrolling behind it.
+  useEffect(() => {
+    if (!drawerOpen) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDrawerOpen(false);
+      }
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [drawerOpen]);
+
   // Dismiss the account menu on outside click or Escape.
   useEffect(() => {
     if (!menuOpen) {
@@ -280,6 +301,7 @@ export default function AppLayout() {
 
   return (
     <div className="flex min-h-screen bg-obsidian-black text-obsidian-white">
+      <SkipLink />
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-obsidian-border/70 bg-obsidian-surface/40 lg:flex">
         <div className="flex h-16 items-center border-b border-obsidian-border/70 px-4">
@@ -315,6 +337,16 @@ export default function AppLayout() {
             </div>
 
             <div className="ml-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event('trading-engine:open-palette'))}
+                aria-label="Open command palette"
+                title="Search commands (Ctrl/⌘ + K)"
+                className="flex h-8 items-center gap-1.5 rounded-md border border-obsidian-border px-2 text-obsidian-white/45 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
+              >
+                <Search size={13} />
+                <kbd className="hidden text-[9px] font-bold lg:inline">⌘K</kbd>
+              </button>
               <span
                 className="hidden items-center gap-1.5 rounded-full border border-obsidian-border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian-white/60 sm:flex"
                 title={`Snapshot stream: ${STREAM_LABEL[streamStatus]}${
@@ -428,7 +460,10 @@ export default function AppLayout() {
           )}
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-3 py-5 sm:px-5 lg:px-6">
+        <main
+          id="main"
+          className="mx-auto w-full max-w-[1400px] flex-1 px-3 py-5 sm:px-5 lg:px-6"
+        >
           <PageTransition>
             <Outlet context={{ snapshot }} />
           </PageTransition>

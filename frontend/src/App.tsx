@@ -15,6 +15,7 @@ import AuthCallback from './pages/AuthCallback';
 import AppLayout from './components/Layout';
 import PublicShell from './components/PublicShell';
 import Toaster from './components/Toaster';
+import CommandPalette from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import ThemeProvider from './context/ThemeProvider';
 import AuthProvider from './context/AuthProvider';
@@ -57,6 +58,7 @@ export default function App() {
             <ToastProvider>
               <BrowserRouter>
                 <Toaster />
+                <CommandPalette />
                 <Routes>
                   <Route path="/login" element={<Login />} />
                   <Route path="/auth/callback" element={<AuthCallback />} />

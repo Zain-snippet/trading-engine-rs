@@ -10,6 +10,10 @@ interface State {
   error?: Error;
 }
 
+/**
+ * Last-resort crash screen. It renders outside the router and theme provider, so
+ * it only uses the default palette and plain anchors.
+ */
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
@@ -27,20 +31,28 @@ export class ErrorBoundary extends Component<Props, State> {
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="flex h-screen w-screen items-center justify-center bg-obsidian-surface text-obsidian-white">
-          <div className="bento-card p-6 max-w-md text-center">
+        <div className="flex min-h-screen w-full items-center justify-center bg-obsidian-surface px-4 text-obsidian-white">
+          <div className="bento-card max-w-md p-6 text-center">
             <AlertCircle size={32} className="mx-auto mb-3 text-obsidian-copper" />
-            <h2 className="text-lg font-sora font-bold mb-2">Something went wrong</h2>
-            <p className="text-xs text-obsidian-white/60 font-mono mb-4 break-all">
-              {this.state.error?.message}
+            <h2 className="mb-2 text-lg font-bold">Something went wrong</h2>
+            <p className="mb-1 text-xs leading-relaxed text-obsidian-white/55">
+              The dashboard hit a rendering error. The engine keeps running — this is a UI fault only.
             </p>
-            <button
-              onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded border border-obsidian-border text-xs font-bold text-obsidian-cyan hover:bg-obsidian-border/50 transition"
-            >
-              <RefreshCw size={14} className="inline-block mr-1" />
-              Reload
-            </button>
+            <p className="mono mb-4 break-all rounded border border-obsidian-border/60 bg-obsidian-surface/60 p-2 text-[10px] text-obsidian-white/50">
+              {this.state.error?.message ?? 'unknown error'}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="btn-primary"
+              >
+                <RefreshCw size={13} /> Reload
+              </button>
+              <a href="/dashboard" className="btn-secondary">
+                Back to dashboard
+              </a>
+            </div>
           </div>
         </div>
       );

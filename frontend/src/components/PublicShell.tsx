@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { ArrowRight, Menu, X } from 'lucide-react';
+import { ArrowRight, Menu, Search, X } from 'lucide-react';
 import Brand from '@/components/Brand';
 import SiteFooter from '@/components/SiteFooter';
+import SkipLink from '@/components/SkipLink';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useAuth } from '@/context/auth';
 import { PUBLIC_NAV } from '@/lib/navigation';
@@ -18,6 +19,7 @@ export default function PublicShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-obsidian-black text-obsidian-white">
+      <SkipLink />
       <header className="sticky top-0 z-30 border-b border-obsidian-border/70 bg-obsidian-black/80 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
@@ -43,6 +45,16 @@ export default function PublicShell() {
           </nav>
 
           <div className="hidden items-center gap-2 md:flex">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('trading-engine:open-palette'))}
+              aria-label="Open command palette"
+              title="Search commands (Ctrl/⌘ + K)"
+              className="flex h-8 items-center gap-1.5 rounded-md border border-obsidian-border px-2 text-obsidian-white/45 transition-colors hover:border-obsidian-copper/60 hover:text-obsidian-copper"
+            >
+              <Search size={13} />
+              <kbd className="text-[9px] font-bold">⌘K</kbd>
+            </button>
             <Link
               to={primaryTo}
               className="group inline-flex items-center gap-1.5 rounded-md bg-obsidian-copper px-3.5 py-2 text-xs font-bold text-obsidian-black transition-all duration-200 hover:shadow-glow-copper active:scale-[0.98]"
@@ -88,7 +100,7 @@ export default function PublicShell() {
         )}
       </header>
 
-      <main className="flex-1">
+      <main id="main" className="flex-1">
         <Outlet />
       </main>
 
