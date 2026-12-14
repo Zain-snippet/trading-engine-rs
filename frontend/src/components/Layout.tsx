@@ -6,10 +6,14 @@ import {
   Activity,
   Layout,
   Mail,
+  LogIn,
+  LogOut,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import ThemeToggle from '@/components/ThemeToggle';
+import { useAuth } from '@/context/auth';
 
 const routes = [
   { path: '/', label: 'Hero', icon: LayoutDashboard },
@@ -65,6 +69,14 @@ function protectiveBadge(mode: string) {
 export default function AppLayout() {
   const navigate = useNavigate();
   const { snapshot } = useSnapshot();
+  const { user, logout } = useAuth();
+
+  const displayName =
+    user?.name?.trim() || user?.email?.split('@')[0] || user?.subject || 'Operator';
+  const providerLabel = user?.provider
+    ? user.provider.charAt(0).toUpperCase() + user.provider.slice(1)
+    : '';
+  const initials = displayName.slice(0, 2).toUpperCase();
 
   const statusText = snapshot?.controls.killed ? 'KILLED' :
     snapshot?.controls.paused ? 'PAUSED' : 'LIVE';
@@ -75,8 +87,9 @@ export default function AppLayout() {
     <div className="min-h-screen bg-obsidian-black text-obsidian-white font-sora">
       <header className="border-b border-obsidian-border bg-obsidian-black/50 backdrop-blur sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
+          <div className="flex items-center justify-between h-16 gap-3">
             <div className="flex items-center gap-3">
+              <ThemeToggle />
               <div className="w-8 h-8 rounded bg-obsidian-copper flex items-center justify-center text-obsidian-black font-bold text-xs">
                 TE
               </div>
@@ -94,6 +107,50 @@ export default function AppLayout() {
                 </button>
               ))}
             </nav>
+            <div className="flex items-center gap-2">
+              {user ? (
+                <>
+                  <div
+                    className="flex items-center gap-2 rounded-full border border-obsidian-border bg-obsidian-container px-2 py-1"
+                    title={user.email ?? user.subject}
+                  >
+                    {user.picture ? (
+                      <img
+                        src={user.picture}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-6 w-6 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-obsidian-cyan/20 text-[10px] font-bold text-obsidian-cyan">
+                        {initials}
+                      </span>
+                    )}
+                    <span className="hidden sm:flex flex-col leading-tight">
+                      <span className="text-[11px] font-semibold">{displayName}</span>
+                      <span className="text-[10px] text-obsidian-white/50">{providerLabel}</span>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    title="Sign out"
+                    aria-label="Sign out"
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-obsidian-border text-obsidian-white/60 transition-colors hover:border-obsidian-copper/70 hover:text-obsidian-copper"
+                  >
+                    <LogOut size={14} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigate('/login')}
+                  className="flex items-center gap-1.5 rounded-md border border-obsidian-border px-2.5 py-1.5 text-xs font-medium text-obsidian-white/70 transition-colors hover:border-obsidian-copper/70 hover:text-obsidian-copper"
+                >
+                  <LogIn size={13} /> Sign in
+                </button>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-y-1 px-2 py-2 text-xs font-mono">
             <div className="flex items-center gap-2 text-obsidian-white/60">

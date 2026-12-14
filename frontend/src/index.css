@@ -3,14 +3,33 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    /* Dark (obsidian) palette, as space-separated RGB channels. */
+    --obsidian-black: 8 9 11;
+    --obsidian-surface: 14 16 19;
+    --obsidian-container: 21 24 30;
+    --obsidian-border: 38 43 54;
+    --obsidian-white: 243 244 246;
+    color-scheme: dark;
+  }
+  html.light {
+    /* Light (paper) palette. */
+    --obsidian-black: 236 240 245;
+    --obsidian-surface: 248 250 252;
+    --obsidian-container: 255 255 255;
+    --obsidian-border: 203 213 225;
+    --obsidian-white: 15 23 42;
+    color-scheme: light;
+  }
   html {
     scrollbar-width: thin;
-    scrollbar-color: #262B36 #0E1013;
+    scrollbar-color: rgb(var(--obsidian-border)) rgb(var(--obsidian-surface));
   }
   body {
     @apply bg-obsidian-surface text-obsidian-white antialiased;
     font-feature-settings: 'tnum' 1;
     font-variant-numeric: tabular-nums;
+    transition: background-color 350ms ease, color 350ms ease;
   }
   * {
     box-sizing: border-box;
@@ -20,6 +39,7 @@
 @layer components {
   .bento-card {
     @apply relative bg-obsidian-container border border-obsidian-border rounded-lg p-4;
+    transition: background-color 350ms ease, border-color 350ms ease;
   }
   .bento-card::before {
     content: '+';
@@ -28,8 +48,8 @@
     left: -8px;
     width: 16px;
     height: 16px;
-    border-top: 1px solid #262B36;
-    border-left: 1px solid #262B36;
+    border-top: 1px solid rgb(var(--obsidian-border));
+    border-left: 1px solid rgb(var(--obsidian-border));
     color: #F59E0B;
     font-size: 10px;
     font-weight: bold;
@@ -43,8 +63,8 @@
     right: -8px;
     width: 16px;
     height: 16px;
-    border-bottom: 1px solid #262B36;
-    border-right: 1px solid #262B36;
+    border-bottom: 1px solid rgb(var(--obsidian-border));
+    border-right: 1px solid rgb(var(--obsidian-border));
     color: #06B6D4;
     font-size: 10px;
     font-weight: bold;

@@ -9,12 +9,16 @@ export default {
     extend: {
       colors: {
         obsidian: {
-          surface: '#0E1013',
-          container: '#15181E',
-          border: '#262B36',
+          // Theme-aware tokens backed by CSS variables (see src/index.css).
+          // `rgb(var(--token) / <alpha-value>)` keeps Tailwind opacity modifiers
+          // like `bg-obsidian-black/50` working in both themes.
+          black: 'rgb(var(--obsidian-black) / <alpha-value>)',
+          surface: 'rgb(var(--obsidian-surface) / <alpha-value>)',
+          container: 'rgb(var(--obsidian-container) / <alpha-value>)',
+          border: 'rgb(var(--obsidian-border) / <alpha-value>)',
           copper: '#F59E0B',
           cyan: '#06B6D4',
-          white: '#F3F4F6',
+          white: 'rgb(var(--obsidian-white) / <alpha-value>)',
         },
       },
       fontFamily: {
@@ -57,6 +61,7 @@ export default {
         'circuit-trace': 'circuitTrace 2s ease-in-out infinite',
         'odometer': 'odometer 0.4s ease-out',
         'fade-in': 'fadeIn 0.3s ease-out',
+        'theme-pop': 'themePop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)',
       },
       keyframes: {
         headerPulse: {
@@ -74,6 +79,11 @@ export default {
         fadeIn: {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
+        },
+        themePop: {
+          '0%': { transform: 'scale(0.4) rotate(-90deg)', opacity: '0' },
+          '60%': { transform: 'scale(1.15) rotate(8deg)', opacity: '1' },
+          '100%': { transform: 'scale(1) rotate(0deg)', opacity: '1' },
         },
       },
     },

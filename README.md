@@ -94,6 +94,42 @@ Pages:
 
 The frontend polls `http://localhost:5173/snapshot.json` via the `useSnapshot` hook for real-time engine state (positions, controls, PnL, orders).
 
+The header has an animated light/dark theme toggle on the top left; the choice
+is stored in `localStorage` and defaults to the dark obsidian palette.
+
+### Authentication (optional)
+
+The dashboard supports OAuth2 sign-in with **Google** and **Binance**. A
+provider is only offered when configured; with no provider configured the
+dashboard stays usable in local operator mode. Sign-in is an identity gate for
+the UI only — engine control/order routes still require the server-side
+`ENGINE_API_TOKEN` bearer token.
+
+```powershell
+$env:GOOGLE_OAUTH_CLIENT_ID = "<google-client-id>"
+$env:GOOGLE_OAUTH_CLIENT_SECRET = "<google-client-secret>"
+$env:BINANCE_OAUTH_CLIENT_ID = "<binance-client-id>"
+$env:BINANCE_OAUTH_CLIENT_SECRET = "<binance-client-secret>"
+# Optional; depends on your Binance Login partnership program.
+$env:BINANCE_OAUTH_USERINFO_URL = "https://<binance-userinfo-endpoint>"
+# Defaults to http://127.0.0.1:<port>; also used to build the callback URIs.
+$env:OAUTH_REDIRECT_BASE = "http://127.0.0.1:8080"
+```
+
+Register these redirect URIs with the providers:
+
+- Google: `http://127.0.0.1:8080/api/auth/google/callback`
+- Binance: `http://127.0.0.1:8080/api/auth/binance/callback`
+
+Relevant routes:
+
+- `GET /api/auth/providers` — lists providers and whether each is configured.
+- `GET /api/auth/:provider/start` — begins the authorization-code flow.
+- `GET /api/auth/:provider/callback` — exchanges the code and sends the SPA a
+  session token in the URL fragment (`/auth/callback#token=…`).
+- `GET /api/auth/me` — resolves `Authorization: Bearer <session>` to a profile.
+- `POST /api/auth/logout` — invalidates the session.
+
 Acceptance, security, and performance evidence is recorded in
 [`docs/acceptance-audit.md`](docs/acceptance-audit.md),
 [`docs/security-audit.md`](docs/security-audit.md), and
