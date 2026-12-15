@@ -9,6 +9,30 @@ use fs2::FileExt;
 
 use crate::PersistenceError;
 
+/// Returns true when the OS refused the lock because another handle holds it.
+///
+/// `fs2` surfaces `ERROR_LOCK_VIOLATION` (33) on Windows without mapping it to
+/// `WouldBlock`, so relying on `ErrorKind` alone made a held lock look like an
+/// I/O failure. That broke the API's engine-liveness probe (and produced a
+/// misleading "unattended" protection warning) whenever an engine really was
+/// running. The account lock shares the same mapping.
+fn lock_contended(error: &std::io::Error) -> bool {
+    if matches!(
+        error.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::PermissionDenied
+    ) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        // ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33).
+        if matches!(error.raw_os_error(), Some(32) | Some(33)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// In-process registry of state directories that already hold a lock. Windows
 /// file locks are scoped to a process, so the OS lock alone would allow two
 /// writers inside one process (for example a future in-process supervisor).
@@ -67,12 +91,7 @@ impl StateLock {
         };
         match file.try_lock_exclusive() {
             Ok(()) => Ok(Self { file, path, key }),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::PermissionDenied
-                ) =>
-            {
+            Err(error) if lock_contended(&error) => {
                 registry().remove(&key);
                 Err(PersistenceError::Locked(path))
             }
@@ -206,12 +225,7 @@ impl AccountLock {
                 key: path.clone(),
                 path,
             }),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::PermissionDenied
-                ) =>
-            {
+            Err(error) if lock_contended(&error) => {
                 account_registry().remove(&path);
                 Err(PersistenceError::AccountLocked(path))
             }
@@ -255,6 +269,21 @@ mod tests {
             "te-{name}-{}-{unique}-{sequence}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn lock_contention_is_recognized_across_platform_error_shapes() {
+        use std::io::{Error, ErrorKind};
+
+        assert!(lock_contended(&Error::from(ErrorKind::WouldBlock)));
+        assert!(lock_contended(&Error::from(ErrorKind::PermissionDenied)));
+        assert!(!lock_contended(&Error::from(ErrorKind::NotFound)));
+
+        #[cfg(windows)]
+        {
+            assert!(lock_contended(&Error::from_raw_os_error(32)));
+            assert!(lock_contended(&Error::from_raw_os_error(33)));
+        }
     }
 
     #[test]
