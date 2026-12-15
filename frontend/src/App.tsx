@@ -49,6 +49,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+// `BASE_URL` is `/` locally and `/<repo>/` on GitHub Pages, so routes resolve
+// against the same prefix the assets use.
+const ROUTER_BASENAME = import.meta.env.BASE_URL.replace(/\/$/, '');
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -56,7 +60,7 @@ export default function App() {
         <AuthProvider>
           <PreferencesProvider>
             <ToastProvider>
-              <BrowserRouter>
+              <BrowserRouter basename={ROUTER_BASENAME || undefined}>
                 <Toaster />
                 <CommandPalette />
                 <Routes>

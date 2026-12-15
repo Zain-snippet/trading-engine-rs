@@ -49,7 +49,7 @@ export class ErrorBoundary extends Component<Props, State> {
               >
                 <RefreshCw size={13} /> Reload
               </button>
-              <a href="/dashboard" className="btn-secondary">
+              <a href={`${import.meta.env.BASE_URL}dashboard`} className="btn-secondary">
                 Back to dashboard
               </a>
             </div>

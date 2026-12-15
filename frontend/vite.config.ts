@@ -46,7 +46,12 @@ function withCommandAuth(proxy: { on: (event: string, handler: (proxyReq: any) =
 // loopback address rather than `localhost` (which can resolve to `::1`).
 const ENGINE_TARGET = 'http://127.0.0.1:8080';
 
+// Project pages are served from a sub-path (`/<repo>/`), so the asset base is
+// configurable at build time. Local builds and the Rust server keep `/`.
+const BASE_PATH = process.env.PUBLIC_BASE ?? '/';
+
 export default defineConfig({
+  base: BASE_PATH,
   plugins: [react()],
   resolve: {
     alias: { '@': path.resolve(__dirname, './src') },

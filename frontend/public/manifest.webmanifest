@@ -2,14 +2,14 @@
   "name": "TradingEngine",
   "short_name": "TradingEngine",
   "description": "Rule-based trading engine dashboard for the Binance spot testnet.",
-  "start_url": "/dashboard",
-  "scope": "/",
+  "start_url": "./dashboard",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0E1013",
   "theme_color": "#0E1013",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
