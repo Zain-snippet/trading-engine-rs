@@ -403,19 +403,30 @@ fn replace_file(source: &Path, destination: &Path) -> Result<(), PersistenceErro
         .encode_wide()
         .chain(Some(0))
         .collect();
-    // SAFETY: both paths are NUL-terminated UTF-16 buffers that remain alive for the call.
-    let ok = unsafe {
-        MoveFileExW(
-            source_wide.as_ptr(),
-            destination_wide.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if ok == 0 {
-        Err(std::io::Error::last_os_error().into())
-    } else {
-        Ok(())
+    // The API server reads this file while polling, and virus scanners open new
+    // files briefly. Windows refuses the replacement with a sharing violation
+    // while another handle is open, so retry the move for a few milliseconds
+    // instead of failing a state write that carries an order intent.
+    for attempt in 0..6 {
+        // SAFETY: both paths are NUL-terminated UTF-16 buffers that remain alive for the call.
+        let ok = unsafe {
+            MoveFileExW(
+                source_wide.as_ptr(),
+                destination_wide.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        let transient = matches!(error.raw_os_error(), Some(5) | Some(32) | Some(33));
+        if !transient || attempt == 5 {
+            return Err(error.into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10 * (attempt + 1)));
     }
+    unreachable!("the retry loop returns on the final attempt")
 }
 
 #[cfg(not(windows))]
