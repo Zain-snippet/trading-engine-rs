@@ -271,6 +271,8 @@ impl SimEngine {
         .with_client_order_id(client_id.clone())
         .with_order_id(client_id.clone());
         let position = Position::from_entry_fill(&fill, Money::new(stop)?, Money::new(atr)?)?;
+        let entry_time = trading_engine_core::rfc3339_seconds_from_millis(time.as_millis())
+            .expect("candle timestamps are valid UTC instants");
         let sim = self.store.state.sim.as_mut().expect("sim initialized");
         *sim.balances.entry(self.config.quote.clone()).or_default() -= qty * price + fee;
         *sim.balances.entry(symbol.base().to_owned()).or_default() += qty;
@@ -281,7 +283,7 @@ impl SimEngine {
                 entry: price,
                 stop,
                 atr,
-                entry_time: time.as_millis().to_string(),
+                entry_time: entry_time.clone(),
                 candle: time.as_millis().to_string(),
                 entry_fee: fee,
                 client_id: client_id.clone(),
@@ -344,10 +346,12 @@ impl SimEngine {
         *sim.balances.entry(self.config.quote.clone()).or_default() += p.qty * price - fee;
         *sim.balances.entry(symbol.base().to_owned()).or_default() -= p.qty;
         let pnl = p.qty * (price - p.entry) - p.entry_fee - fee;
+        let exit_time = trading_engine_core::rfc3339_seconds_from_millis(time.as_millis())
+            .expect("candle timestamps are valid UTC instants");
         self.store.state.closed.push(ClosedTradeRecord {
             symbol: symbol.to_string(),
             entry_time: p.entry_time.clone(),
-            exit_time: time.as_millis().to_string(),
+            exit_time,
             entry: p.entry,
             exit: price,
             qty: p.qty,
@@ -510,6 +514,15 @@ mod tests {
         ));
         assert!(exit_engine.state().positions.is_empty());
         assert_eq!(exit_engine.state().closed.len(), 1);
+        // Timestamps follow the frontend contract (RFC 3339), not raw millis.
+        assert_eq!(
+            exit_engine.state().closed[0].entry_time,
+            "2023-11-15T02:13:20Z"
+        );
+        assert_eq!(
+            exit_engine.state().closed[0].exit_time,
+            "2023-11-15T06:13:20Z"
+        );
         assert_eq!(
             Journal::open(exit_dir.join("journal.csv"))
                 .unwrap()
