@@ -13,6 +13,11 @@ frozen fixtures rather than assumed.
 - Live dashboard (static, no API): https://zain-snippet.github.io/trading-engine-rs/
 - Testnet setup guide: [`docs/binance-testnet-setup.md`](docs/binance-testnet-setup.md)
 
+![TradingEngine dashboard showing +$198.23 realized across 15 closed trades, no working orders and one open ETH/USDT position with $101.98 at risk](docs/marketing/dashboard.png)
+
+*Dashboard captured from the bundled simulator replaying frozen Binance 4h
+candles. A simulated paper session: no real orders, no real money.*
+
 ## The problem
 
 Retail trading bots usually fail in three ways.

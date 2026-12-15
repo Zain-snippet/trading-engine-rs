@@ -1,0 +1,142 @@
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: #060708;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
+.card {
+  position: relative;
+  width: 1200px;
+  height: 630px;
+  overflow: hidden;
+  background: #0b0d10;
+  color: #f5f7f9;
+  font-family: "Segoe UI Variable Display", "Segoe UI", Inter, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.shot {
+  position: absolute;
+  inset: 0;
+  width: 101%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+  display: block;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      92deg,
+      rgba(6, 7, 9, 1) 0%,
+      rgba(6, 7, 9, 1) 36%,
+      rgba(6, 7, 9, 0.9) 44%,
+      rgba(6, 7, 9, 0.55) 54%,
+      rgba(6, 7, 9, 0.15) 64%,
+      rgba(6, 7, 9, 0) 72%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(6, 7, 9, 0.6) 0%,
+      rgba(6, 7, 9, 0) 20%,
+      rgba(6, 7, 9, 0) 57%,
+      rgba(6, 7, 9, 0.8) 76%,
+      rgba(6, 7, 9, 1) 88%
+    );
+}
+
+.copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 620px;
+  height: 100%;
+  padding: 52px 40px 44px 56px;
+}
+
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: Consolas, "Cascadia Mono", "SFMono-Regular", monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f2b24a;
+}
+
+.kicker::before {
+  content: "";
+  width: 26px;
+  height: 2px;
+  background: currentColor;
+}
+
+h1 {
+  margin: 26px 0 18px;
+  max-width: 470px;
+  font-size: 46px;
+  line-height: 1.05;
+  letter-spacing: -0.028em;
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+.lede {
+  margin: 0;
+  max-width: 430px;
+  font-size: 17px;
+  line-height: 1.52;
+  color: rgba(233, 238, 243, 0.76);
+}
+
+.meta {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.08);
+  color: #f4c46b;
+  font-family: Consolas, "Cascadia Mono", "SFMono-Regular", monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.url {
+  font-family: Consolas, "Cascadia Mono", "SFMono-Regular", monospace;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: rgba(233, 238, 243, 0.55);
+}
